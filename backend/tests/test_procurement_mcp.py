@@ -41,6 +41,8 @@ class ProcurementMcpProtocolTests(unittest.TestCase):
         self.assertIn("get_welcome_gift_settings", names)
         self.assertIn("list_promo_banners", names)
         self.assertIn("list_hero_banners", names)
+        self.assertIn("list_modal_videos", names)
+        self.assertIn("get_modal_video_by_slug", names)
         for user_tool in (
             "list_app_users",
             "get_app_user",
@@ -77,6 +79,9 @@ class ProcurementMcpProtocolTests(unittest.TestCase):
             "create_promo_banner",
             "upload_promo_banner_image",
             "create_hero_banner",
+            "create_modal_video",
+            "upload_modal_video_file",
+            "upload_modal_video_poster",
         ):
             self.assertIn(required, names)
         self.assertFalse(any("delete" in name for name in names))

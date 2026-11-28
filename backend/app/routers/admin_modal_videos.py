@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import tempfile
 import uuid
 from pathlib import Path
 
@@ -29,14 +28,8 @@ from app.services.modal_video_storage import (
     delete_modal_video_file,
     poster_file_path,
     poster_url_for,
-    video_file_path,
-    video_url_for,
 )
-from app.services.video_transcode import (
-    extract_poster,
-    ffmpeg_available,
-    transcode_to_mp4,
-)
+from app.services.modal_video_ingest import ingest_modal_video_bytes, normalize_video_ext
 
 log = logging.getLogger("app.api.admin_modal_videos")
 
@@ -176,9 +169,7 @@ async def upload_video_file(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Видео не найдено")
 
-    ext = Path(file.filename or "").suffix.lower()
-    if ext == ".quicktime":
-        ext = ".mov"
+    ext = normalize_video_ext(file.filename or "")
     if ext not in _ALLOWED_VIDEO_EXT:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -186,57 +177,48 @@ async def upload_video_file(
         )
 
     max_bytes = settings.modal_video_max_file_bytes
-    dest = video_file_path(video_id)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    poster_dest = poster_file_path(video_id)
-
-    with tempfile.TemporaryDirectory(prefix="antrasha-video-") as tmp:
-        src = Path(tmp) / f"src{ext}"
-        written = 0
-        with src.open("wb") as fh:
-            while True:
-                chunk = await file.read(1024 * 1024)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > max_bytes:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Файл больше {max_bytes // (1024 * 1024)} МБ",
-                    )
-                fh.write(chunk)
-        if written == 0:
+    chunks: list[bytes] = []
+    written = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        written += len(chunk)
+        if written > max_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Пустой файл",
+                detail=f"Файл больше {max_bytes // (1024 * 1024)} МБ",
             )
+        chunks.append(chunk)
+    if written == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Пустой файл",
+        )
+    data = b"".join(chunks)
+    try:
+        video_url, poster_url = ingest_modal_video_bytes(
+            video_id, file.filename or f"upload{ext}", data,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except Exception as exc:
+        log.exception("video transcode failed")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Не удалось обработать видео: {exc}",
+        ) from exc
 
-        out = Path(tmp) / "out.mp4"
-        try:
-            if ffmpeg_available():
-                transcode_to_mp4(src, out)
-            else:
-                log.warning("ffmpeg не найден — сохраняем исходник без сжатия")
-                out.write_bytes(src.read_bytes())
-            dest.write_bytes(out.read_bytes())
-        except Exception as exc:
-            log.exception("video transcode failed")
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Не удалось обработать видео: {exc}",
-            ) from exc
-
-        if ffmpeg_available():
-            try:
-                extract_poster(dest, poster_dest)
-            except Exception:
-                log.exception("poster extract failed")
-
-    if row.video_url and row.video_url != video_url_for(video_id):
+    if row.video_url and row.video_url != video_url:
         delete_modal_video_file(row.video_url)
-    row.video_url = video_url_for(video_id)
-    if poster_dest.is_file():
-        row.poster_url = poster_url_for(video_id)
+    row.video_url = video_url
+    if poster_url:
+        if row.poster_url and row.poster_url != poster_url:
+            delete_modal_poster_file(row.poster_url)
+        row.poster_url = poster_url
 
     db.commit()
     log.info("modal video %s uploaded", video_id)

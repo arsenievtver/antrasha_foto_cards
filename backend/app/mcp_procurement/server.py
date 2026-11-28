@@ -24,6 +24,7 @@ from app.services.mcp_keys import McpActor
 import app.mcp_procurement.a_client_tools  # noqa: F401,E402
 import app.mcp_procurement.gift_certificate_tools  # noqa: F401,E402
 import app.mcp_procurement.marketing_tools  # noqa: F401,E402
+import app.mcp_procurement.modal_video_tools  # noqa: F401,E402
 import app.mcp_procurement.ranking_eval_tools  # noqa: F401,E402
 import app.mcp_procurement.staff_feedback_tools  # noqa: F401,E402
 import app.mcp_procurement.tools  # noqa: F401,E402
@@ -104,7 +105,11 @@ SERVER_INSTRUCTIONS = (
     "upload_promo_banner_image; list/get/create/update hero_banners и "
     "upload_hero_banner_image. Текст промо поддерживает **жирный**. "
     "Картинки — base64 в upload_* или файл в админке «Реклама». Удаление баннеров "
-    "только в админке."
+    "только в админке. "
+    "Modal video (/watch/slug): list_modal_videos, get_modal_video, get_modal_video_by_slug; "
+    "create_modal_video, update_modal_video, upload_modal_video_file, "
+    "upload_modal_video_poster. Видео до 80 МБ base64; hero: link_url /watch/{slug}. "
+    "Удаление роликов — только в админке."
 )
 
 PARSE_ERROR = -32700
