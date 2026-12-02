@@ -67,7 +67,7 @@ export default function Layout() {
       <aside className="sidebar">
         <div className="sidebar__brand">Админка</div>
 
-        <nav className="sidebar__nav" onClick={() => setNavOpen(false)}>
+        <nav className="sidebar__nav">
           <NavGroup title="Обзор">
             {can("stats") && (
               <NavItem end to="/">
