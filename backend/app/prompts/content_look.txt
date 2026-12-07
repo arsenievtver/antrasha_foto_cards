@@ -1,2 +1,3 @@
 Every garment in the source image belongs to one outfit: dress the model in all of them and add nothing else.
 Keep each piece exactly as shown — colours, layering order, proportions, hems, patterns, knit structure, trims and buttons — so a vest over a blouse stays a vest over a blouse.
+Footwear is not locked to the source: choose shoes that suit these clothes. Never barefoot.

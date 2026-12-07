@@ -669,7 +669,7 @@ export default function AiIngest() {
             <span>Что на фото</span>
             <select value={sourceMode} onChange={(e) => setSourceMode(e.target.value)}>
               <option value="single">Одна вещь — остальное подберёт AI</option>
-              <option value="look">Образ в сборе — сохранить всё</option>
+              <option value="look">Образ в сборе — сохранить одежду</option>
             </select>
           </label>
         </div>
@@ -763,8 +763,8 @@ export default function AiIngest() {
 
         <p style={{ margin: "0 0 0.75rem", color: "var(--muted)", fontSize: "0.85rem" }}>
           Тип исходника выбирает промпт Fashn: «вешалка» — сохранить вещь и дорисовать образ;
-          «на человеке» — максимально точно перенести весь готовый look. В обоих режимах модель
-          всегда в обуви на full-body.
+          «на человеке» — максимально точно перенести одежду. Обувь модель подбирает к вещи,
+          босиком не оставляем.
         </p>
 
         <button type="submit" disabled={uploading || !files.length || !brandId}>
