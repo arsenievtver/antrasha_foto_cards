@@ -1,4 +1,5 @@
 import { getStoredRef } from "../utils/attribution.js";
+import { reachMetrikaGoal } from "../utils/metrika.js";
 
 const SESSION_KEY = "antrasha_session_id";
 const REF_BOUND_SESSION_KEY = "antrasha_ref_bound_session";
@@ -406,6 +407,7 @@ export async function createFittingRequest({ likes, total, note, photoIds } = {}
 			parseErrorPayload(data, `Не удалось отправить заявку (${res.status})`),
 		);
 	}
+	reachMetrikaGoal("fitting_request");
 	return data;
 }
 
@@ -425,6 +427,7 @@ export async function createGuestFittingRequest({ phone, note } = {}) {
 			parseErrorPayload(data, `Не удалось отправить заявку (${res.status})`),
 		);
 	}
+	reachMetrikaGoal("fitting_request");
 	return data;
 }
 

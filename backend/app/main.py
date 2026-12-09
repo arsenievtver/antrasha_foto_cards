@@ -50,6 +50,7 @@ from app.routers import (
 )
 from app.mcp_procurement.http import mcp_method_not_allowed, mcp_post
 from app.services.ai_ingest_worker import reset_stale_processing_jobs
+from app.services.gift_expiry_sms import run_expiry_sms_if_due
 from app.services.weekly_insight.runner import run_scheduled_if_due
 from app.services.yc_photo_sync import run_sync_job_commit
 
@@ -82,6 +83,16 @@ async def _weekly_insight_loop() -> None:
             await asyncio.to_thread(run_scheduled_if_due, settings)
         except Exception:
             log.exception("weekly_insight: ошибка планировщика")
+        await asyncio.sleep(15 * 60)
+
+
+async def _gift_expiry_sms_loop() -> None:
+    await asyncio.sleep(90)
+    while True:
+        try:
+            await asyncio.to_thread(run_expiry_sms_if_due, settings)
+        except Exception:
+            log.exception("gift_expiry_sms: ошибка планировщика")
         await asyncio.sleep(15 * 60)
 
 
@@ -119,6 +130,9 @@ async def lifespan(_app: FastAPI):
     if settings.weekly_insight_enabled and settings.moysklad_configured:
         tasks.append(asyncio.create_task(_weekly_insight_loop()))
         log.info("Недельный отчёт МойСклад: по понедельникам с %s:00 МСК", settings.weekly_insight_hour)
+    if settings.gift_expiry_sms_enabled:
+        tasks.append(asyncio.create_task(_gift_expiry_sms_loop()))
+        log.info("SMS о сроке сертификата: за неделю, 10:00–18:00 МСК")
     yield
     for task in tasks:
         task.cancel()

@@ -214,6 +214,11 @@ class Settings(BaseSettings):
         default=False,
         validation_alias=AliasChoices("MTS_SMS_ENABLED", "mts_sms_enabled"),
     )
+    # Напоминание, что срок сертификата заканчивается: одно SMS за неделю, 10:00–18:00 МСК.
+    gift_expiry_sms_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("GIFT_EXPIRY_SMS_ENABLED", "gift_expiry_sms_enabled"),
+    )
     mts_login: str | None = Field(
         default=None,
         validation_alias=AliasChoices("MTS_LOGIN", "mts_login"),

@@ -43,6 +43,7 @@ class GiftCertificate(Base):
     phone: Mapped[str] = mapped_column(String(256), nullable=False)
     giver_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     giver_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    expiry_sms_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     actual_tran_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     transactions: Mapped[list["GiftCertificateTransaction"]] = relationship(

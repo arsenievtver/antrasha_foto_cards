@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+const names = ['hall-wide.jpg', 'hall-square.jpg', 'men-tall.jpg'];
+(async () => {
+  if (!window.opener) {
+    document.body.textContent = 'no opener';
+    return;
+  }
+  for (const name of names) {
+    const buf = await fetch(name).then((r) => r.arrayBuffer());
+    window.opener.postMessage({ type: 'adimg', name, buf }, '*');
+  }
+  window.opener.postMessage({ type: 'adimg-done', count: names.length }, '*');
+  document.body.textContent = 'sent';
+})().catch((e) => {
+  document.body.textContent = String(e);
+  if (window.opener) window.opener.postMessage({ type: 'adimg-error', message: String(e) }, '*');
+});
+</script>
