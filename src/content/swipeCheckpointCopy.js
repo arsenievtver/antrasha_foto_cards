@@ -58,13 +58,16 @@ export function getSwipeCheckpointCopy(ctx) {
 			title: saved ? "Подборка собрана" : "Вы посмотрели всё",
 			...visitStat(session),
 			line: saved
-				? "Сохраните лайки — и можно оставить заявку на примерку."
+				? "Отмеченное можно отложить на примерку."
 				: "Сохраните профиль — в следующий визит лента узнает вас.",
-			actions: [btn("register", "Сохранить профиль", "primary"), home()],
+			actions: saved
+				? [btn("marks", "Смотреть отмеченное", "primary"), home()]
+				: [btn("register", "Сохранить профиль", "primary"), home()],
 		};
 	}
 
 	if (!isAuthenticated) {
+		const marked = chunk.likes > 0 || session.likes > 0;
 		return {
 			kicker: "Antrasha",
 			title: noLikes
@@ -76,18 +79,16 @@ export function getSwipeCheckpointCopy(ctx) {
 			meta: sessionMeta(session, chunk),
 			line: noLikes
 				? "Дальше часто появляется то, что цепляет."
-				: high
-					? "Сохраните профиль — после этого откроется примерка."
-					: "Лайки можно оставить в профиле.",
-			actions: noLikes
+				: "Отмеченное можно отложить на примерку.",
+			actions: marked
 				? [
-						btn("continue", "Смотреть дальше", "primary"),
-						btn("register", "Сохранить профиль", "ghost"),
+						btn("marks", "Смотреть отмеченное", "primary"),
+						btn("continue", "Смотреть дальше", "ghost"),
 						home(),
 					]
 				: [
-						btn("register", "Сохранить профиль", "primary"),
-						btn("continue", "Смотреть дальше", "ghost"),
+						btn("continue", "Смотреть дальше", "primary"),
+						btn("register", "Сохранить профиль", "ghost"),
 						home(),
 					],
 		};
@@ -103,7 +104,7 @@ export function getSwipeCheckpointCopy(ctx) {
 				? "Соберём отмеченное на примерку."
 				: "Новое подстроим под ваш профиль.",
 			actions: saved
-				? [btn("results", "Заявка на примерку", "primary"), home()]
+				? [btn("marks", "Смотреть отмеченное", "primary"), home()]
 				: [btn("home", "На главную", "primary")],
 			showContacts: !saved,
 		};
@@ -119,9 +120,14 @@ export function getSwipeCheckpointCopy(ctx) {
 		meta: sessionMeta(session, chunk),
 		line: noLikes
 			? "Прошлые отметки уже в подборке."
-			: high
-				? "Ещё образы уточнят подборку."
-				: "Дальше — ближе к вашим лайкам.",
-		actions: [btn("continue", "Смотреть дальше", "primary"), home()],
+			: "Отмеченное можно отложить на примерку.",
+		actions:
+			chunk.likes > 0 || session.likes > 0
+				? [
+						btn("marks", "Смотреть отмеченное", "primary"),
+						btn("continue", "Смотреть дальше", "ghost"),
+						home(),
+					]
+				: [btn("continue", "Смотреть дальше", "primary"), home()],
 	};
 }

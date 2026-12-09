@@ -33,6 +33,10 @@ def get_feed(
         default=[],
         description="Не показывать эти фото (пагинация при include_seen / пересмотре)",
     ),
+    browse: bool = Query(
+        False,
+        description="Сетка коллекции: уже виденные тоже, порядок стабильный",
+    ),
     session_id: uuid.UUID = Depends(parse_session_id),
     user=Depends(get_optional_user),
 ) -> FeedResponse:
@@ -55,8 +59,9 @@ def get_feed(
         limit=limit,
         user_id=uid,
         session_id=session_id,
-        include_seen=include_seen,
+        include_seen=include_seen or browse,
         exclude_photo_ids=exclude_ids,
+        stable=browse,
     )
     badge_text = feed_card_badge_label(db)
     out: list[FeedPhoto] = []

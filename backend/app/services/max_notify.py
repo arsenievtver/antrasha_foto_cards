@@ -1,4 +1,4 @@
-"""Уведомления о новых заявках на примерку через MAX Bot API."""
+"""Уведомления владельцу через MAX Bot API: заявки на примерку и «Спрос»."""
 
 from __future__ import annotations
 
@@ -10,8 +10,9 @@ import subprocess
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, TypeVar
+from zoneinfo import ZoneInfo
 
 import requests
 import urllib3.util.connection as urllib3_connection
@@ -19,6 +20,7 @@ import urllib3.util.connection as urllib3_connection
 from app.config import settings
 
 log = logging.getLogger("app.max")
+MSK = ZoneInfo("Europe/Moscow")
 
 # Docker bridge: AAAA до *.max.ru часто не ходит; патч на весь процесс (как в рабочем one-liner на сервере).
 urllib3_connection.allowed_gai_family = lambda: socket.AF_INET
@@ -376,37 +378,11 @@ def _format_fitting_request_text(
     return _truncate_message_text("\n".join(lines))
 
 
-def send_fitting_request_notification(
-    *,
-    request_id: uuid.UUID,
-    display_name: str | None,
-    phone: str,
-    likes: int,
-    total: int,
-    match_rate: float,
-    note: str | None,
-    is_guest: bool,
-    liked_photo_urls: list[str],
-    created_at: datetime,
-    heading: str = "Новая заявка на примерку",
-) -> None:
+def _deliver_max_text(text: str, *, ref: str) -> None:
     if not max_notify_configured():
-        log.warning("MAX notify skipped request_id=%s: bot not configured", request_id)
+        log.warning("MAX notify skipped %s: bot not configured", ref)
         return
 
-    text = _format_fitting_request_text(
-        heading=heading,
-        request_id=request_id,
-        display_name=display_name,
-        phone=phone,
-        likes=likes,
-        total=total,
-        match_rate=match_rate,
-        note=note,
-        is_guest=is_guest,
-        liked_photo_urls=liked_photo_urls,
-        created_at=created_at,
-    )
     token = str(settings.max_bot_token).strip()
     user_id = int(settings.max_notify_user_id)  # type: ignore[arg-type]
     msg_body = {"text": text, "notify": True}
@@ -432,11 +408,7 @@ def send_fitting_request_notification(
         status_code = sent.status_code
         resp_body = sent.body
     except (OSError, RuntimeError, subprocess.TimeoutExpired, requests.RequestException) as curl_err:
-        log.warning(
-            "MAX notify curl failed request_id=%s: %s; fallback requests",
-            request_id,
-            curl_err,
-        )
+        log.warning("MAX notify curl failed %s: %s; fallback requests", ref, curl_err)
         try:
             r = _max_post(
                 token=token,
@@ -447,21 +419,74 @@ def send_fitting_request_notification(
             status_code = r.status_code
             resp_body = r.text or ""
         except requests.RequestException as e:
-            log.warning(
-                "MAX notify error request_id=%s user_id=%s: %s",
-                request_id,
-                user_id,
-                e,
-            )
+            log.warning("MAX notify error %s user_id=%s: %s", ref, user_id, e)
             return
 
     if status_code >= 400:
         log.warning(
-            "MAX notify failed request_id=%s user_id=%s status=%s body=%s",
-            request_id,
+            "MAX notify failed %s user_id=%s status=%s body=%s",
+            ref,
             user_id,
             status_code,
             resp_body[:500],
         )
         return
-    log.info("MAX notify sent request_id=%s user_id=%s", request_id, user_id)
+    log.info("MAX notify sent %s user_id=%s", ref, user_id)
+
+
+def send_fitting_request_notification(
+    *,
+    request_id: uuid.UUID,
+    display_name: str | None,
+    phone: str,
+    likes: int,
+    total: int,
+    match_rate: float,
+    note: str | None,
+    is_guest: bool,
+    liked_photo_urls: list[str],
+    created_at: datetime,
+    heading: str = "Новая заявка на примерку",
+) -> None:
+    text = _format_fitting_request_text(
+        heading=heading,
+        request_id=request_id,
+        display_name=display_name,
+        phone=phone,
+        likes=likes,
+        total=total,
+        match_rate=match_rate,
+        note=note,
+        is_guest=is_guest,
+        liked_photo_urls=liked_photo_urls,
+        created_at=created_at,
+    )
+    _deliver_max_text(text, ref=f"request_id={request_id}")
+
+
+def format_staff_feedback_text(
+    *,
+    author_label: str,
+    text: str,
+    created_at: datetime,
+) -> str:
+    when = created_at if created_at.tzinfo is not None else created_at.replace(tzinfo=timezone.utc)
+    stamp = when.astimezone(MSK).strftime("%d.%m.%Y %H:%M")
+    name = author_label.strip() or "Сотрудник"
+    body = text.strip()
+    return _truncate_message_text(f"Спрос\n\n{name}\n{stamp}\n\n{body}")
+
+
+def send_staff_feedback_notification(
+    *,
+    feedback_id: uuid.UUID,
+    author_label: str,
+    text: str,
+    created_at: datetime,
+) -> None:
+    message = format_staff_feedback_text(
+        author_label=author_label,
+        text=text,
+        created_at=created_at,
+    )
+    _deliver_max_text(message, ref=f"feedback_id={feedback_id}")

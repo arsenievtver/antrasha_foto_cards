@@ -40,36 +40,54 @@ export default function GenderCards() {
 
 	return (
 		<section className="hv2-gender" aria-label="Коллекции">
-			<button
-				type="button"
-				className="hv2-gender__card"
-				onClick={() => navigate("/swipe/male")}
-			>
+			<article className="hv2-gender__card">
+				<button
+					type="button"
+					className="hv2-gender__open"
+					aria-label="Мужская коллекция"
+					onClick={() => navigate("/collection/male")}
+				/>
 				<img src={maleSrc} alt="" className="hv2-gender__img" />
 				<div className="hv2-gender__gloss" aria-hidden />
 				<div className="hv2-gender__overlay">
 					<span className="hv2-gender__label">MEN</span>
 					<span className="hv2-gender__sub">Новинки</span>
 					<span className="hv2-gender__cta">
-						СМОТРЕТЬ <span aria-hidden>→</span>
+						КОЛЛЕКЦИЯ <span aria-hidden>→</span>
 					</span>
 				</div>
-			</button>
-			<button
-				type="button"
-				className="hv2-gender__card"
-				onClick={() => navigate("/swipe/female")}
-			>
+				<button
+					type="button"
+					className="hv2-gender__pick"
+					onClick={() => navigate("/swipe/male")}
+				>
+					Подобрать
+				</button>
+			</article>
+			<article className="hv2-gender__card">
+				<button
+					type="button"
+					className="hv2-gender__open"
+					aria-label="Женская коллекция"
+					onClick={() => navigate("/collection/female")}
+				/>
 				<img src={femaleSrc} alt="" className="hv2-gender__img" />
 				<div className="hv2-gender__gloss" aria-hidden />
 				<div className="hv2-gender__overlay">
 					<span className="hv2-gender__label">WOMEN</span>
 					<span className="hv2-gender__sub">Новинки</span>
 					<span className="hv2-gender__cta">
-						СМОТРЕТЬ <span aria-hidden>→</span>
+						КОЛЛЕКЦИЯ <span aria-hidden>→</span>
 					</span>
 				</div>
-			</button>
+				<button
+					type="button"
+					className="hv2-gender__pick"
+					onClick={() => navigate("/swipe/female")}
+				>
+					Подобрать
+				</button>
+			</article>
 		</section>
 	);
 }

@@ -1,8 +1,9 @@
 import re
 import secrets
+import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,9 +12,6 @@ from app.database import get_db
 from app.deps import require_user
 from app.models import (
     FittingRequest,
-    FittingRequestLikedPhoto,
-    Interaction,
-    Photo,
     User,
     UserRole,
     UserSession,
@@ -42,6 +40,7 @@ from app.security import (
 )
 from app.services.gift_certificates import active_certificates_for_phone, certificate_link
 from app.services.max_notify import send_fitting_request_notification
+from app.services.wardrobe import attach_request_photos
 from app.services.weights import merge_session_into_user
 from app.utils.phone import normalize_ru_phone
 
@@ -209,12 +208,25 @@ def login_superuser(body: AdminSuperuserLoginRequest) -> TokenResponse:
     )
 
 
+def _optional_session_id(db: Session, raw: str | None) -> uuid.UUID | None:
+    if not raw or not raw.strip():
+        return None
+    try:
+        session_id = uuid.UUID(raw.strip())
+    except ValueError:
+        return None
+    if db.get(UserSession, session_id) is None:
+        return None
+    return session_id
+
+
 @router.post("/fitting-request", response_model=FittingRequestCreateResponse)
 def create_fitting_request(
     body: FittingRequestCreateRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current: User = Depends(require_user),
+    x_session_id: str | None = Header(None, alias="X-Session-Id"),
 ) -> FittingRequestCreateResponse:
     total = max(0, int(body.total or 0))
     likes = max(0, min(int(body.likes or 0), total if total > 0 else int(body.likes or 0)))
@@ -239,36 +251,15 @@ def create_fitting_request(
     )
     db.add(fr)
     db.flush()
-    if requested_photo_ids:
-        liked_rows = db.scalars(
-            select(Interaction.photo_id).where(
-                Interaction.user_id == current.id,
-                Interaction.action == "like",
-                Interaction.photo_id.in_(requested_photo_ids),
-            ),
-        ).all()
-        liked_ids = set(liked_rows)
-        if liked_ids:
-            photos = db.execute(
-                select(Photo.id, Photo.url).where(Photo.id.in_(liked_ids)),
-            ).all()
-            for pid, purl in photos:
-                db.add(
-                    FittingRequestLikedPhoto(
-                        request_id=fr.id,
-                        photo_id=pid,
-                        photo_url=purl,
-                    ),
-                )
+    liked_urls = attach_request_photos(
+        db,
+        fr,
+        requested_photo_ids,
+        user_id=current.id,
+        session_id=_optional_session_id(db, x_session_id),
+    )
     db.commit()
     db.refresh(fr)
-    liked_urls = list(
-        db.scalars(
-            select(FittingRequestLikedPhoto.photo_url).where(
-                FittingRequestLikedPhoto.request_id == fr.id,
-            ),
-        ).all(),
-    )
     background_tasks.add_task(
         send_fitting_request_notification,
         request_id=fr.id,

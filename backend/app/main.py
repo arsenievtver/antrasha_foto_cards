@@ -45,6 +45,7 @@ from app.routers import (
     ranking_eval,
     sessions,
     try_on_experiment,
+    wardrobe,
     xfashion_public,
     ximilar,
 )
@@ -157,6 +158,7 @@ app.include_router(guest.router)
 app.include_router(xfashion_public.router)
 app.include_router(brands.router)
 app.include_router(feed.router)
+app.include_router(wardrobe.router)
 app.include_router(interactions.router)
 app.include_router(auth.router)
 app.include_router(gift_certificates.router)

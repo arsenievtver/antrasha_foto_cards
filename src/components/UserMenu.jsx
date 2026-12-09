@@ -288,6 +288,17 @@ export default function UserMenu({
 										})}
 									</section>
 								) : null}
+								<button
+									type="button"
+									className="user-menu-row"
+									onClick={() => {
+										close();
+										navigate("/mine");
+									}}
+								>
+									<span>Отложенное</span>
+									<span aria-hidden>→</span>
+								</button>
 								{profile.ranking_eval_enabled ? (
 									<button
 										type="button"

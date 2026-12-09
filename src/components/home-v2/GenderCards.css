@@ -82,7 +82,7 @@
 	flex-direction: column;
 	justify-content: flex-end;
 	align-items: flex-start;
-	padding: 10px 10px 11px;
+	padding: 10px 10px 28px;
 	/* Прежнее затемнение снизу под текст — без кругового виньета */
 	background: linear-gradient(
 		180deg,
@@ -114,4 +114,31 @@
 	font-size: 0.55rem;
 	letter-spacing: 0.12em;
 	color: var(--hv2-gold);
+}
+
+.hv2-gender__open {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+}
+
+.hv2-gender__pick {
+	position: absolute;
+	z-index: 4;
+	left: 10px;
+	bottom: 8px;
+	padding: 2px 0;
+	border: 0;
+	background: transparent;
+	color: #f5f0e8;
+	font-family: var(--hv2-sans);
+	font-size: 0.55rem;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
 }

@@ -150,6 +150,7 @@ def fetch_feed_photos(
     session_id: uuid.UUID,
     include_seen: bool = False,
     exclude_photo_ids: set[uuid.UUID] | None = None,
+    stable: bool = False,
 ) -> tuple[list[Photo], dict[str, float]]:
     g_norm = gender.strip().lower()
     weights = load_weights_map(db, user_id=user_id, session_id=session_id)
@@ -268,14 +269,24 @@ def fetch_feed_photos(
             return batch.published_at.timestamp()
         return photo.created_at.timestamp() if photo.created_at else 0.0
 
-    scored.sort(
-        key=lambda x: (
-            -_batch_ts(x[0]),
-            -(x[0].created_at.timestamp() if x[0].created_at else 0.0),
-            -x[1],
-            random.random(),
+    if stable:
+        scored.sort(
+            key=lambda x: (
+                -_batch_ts(x[0]),
+                -(x[0].created_at.timestamp() if x[0].created_at else 0.0),
+                -x[1],
+                str(x[0].id),
+            )
         )
-    )
+    else:
+        scored.sort(
+            key=lambda x: (
+                -_batch_ts(x[0]),
+                -(x[0].created_at.timestamp() if x[0].created_at else 0.0),
+                -x[1],
+                random.random(),
+            )
+        )
     top = [p for p, _ in scored[:limit]]
     has_more_unseen = len(candidates) > len(top)
     meta = {

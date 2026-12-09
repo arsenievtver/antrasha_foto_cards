@@ -15,6 +15,8 @@ import HomeV2 from "./pages/HomeV2";
 import About from "./pages/About";
 import Watch from "./pages/Watch";
 import Swipe from "./pages/Swipe";
+import Collection from "./pages/Collection";
+import Mine from "./pages/Mine";
 import ThankYou from "./pages/ThankYou";
 import JournalPreview from "./pages/JournalPreview";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
@@ -47,7 +49,10 @@ function AppShell() {
 		pathname === "/privacy" ||
 		pathname === "/classic";
 
-	const isHomeV2 = pathname === "/";
+	const isHomeV2 =
+		pathname === "/" ||
+		pathname.startsWith("/collection/") ||
+		pathname === "/mine";
 	const immersiveTop = pathname === "/about" || isHomeV2;
 
 	useEffect(() => {
@@ -86,6 +91,8 @@ function AppShell() {
 					<Route path="/about" element={<About />} />
 					<Route path="/watch/:slug" element={<Watch />} />
 					<Route path="/swipe/:gender" element={<Swipe />} />
+					<Route path="/collection/:gender" element={<Collection />} />
+					<Route path="/mine" element={<Mine />} />
 					<Route path="/thank-you" element={<ThankYou />} />
 					<Route path="/journal-preview" element={<JournalPreview />} />
 					<Route path="/privacy" element={<PrivacyPolicy />} />

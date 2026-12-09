@@ -203,6 +203,55 @@ async function sessionAuthHeaders() {
 	return headers;
 }
 
+function messageFromBody(text, status) {
+	try {
+		return parseErrorPayload(JSON.parse(text), text || `Запрос ${status}`);
+	} catch {
+		return text || `Запрос ${status}`;
+	}
+}
+
+async function fetchJsonWithSession(url) {
+	async function once() {
+		const headers = await sessionAuthHeaders();
+		return fetch(url, { headers });
+	}
+
+	let res = await once();
+	if (!res.ok) {
+		const text = await res.text();
+		if (res.status === 404 && text.includes("Session not found")) {
+			await createFreshSessionId();
+			res = await once();
+			if (!res.ok) {
+				const retryText = await res.text();
+				throw new Error(messageFromBody(retryText, res.status));
+			}
+			return res.json();
+		}
+		throw new Error(messageFromBody(text, res.status));
+	}
+	return res.json();
+}
+
+/** Сетка коллекции: те же фото, что в свайпах, включая уже виденные. */
+export async function loadCollection(gender, { limit = 24, excludePhotoIds = [] } = {}) {
+	const q = new URLSearchParams({
+		gender,
+		limit: String(limit),
+		browse: "true",
+	});
+	for (const id of excludePhotoIds) {
+		if (id) q.append("exclude_photo_id", String(id));
+	}
+	return fetchJsonWithSession(`${apiUrl("/feed")}?${q}`);
+}
+
+/** Отложенное и лайки текущего профиля или сессии. */
+export async function fetchWardrobe() {
+	return fetchJsonWithSession(apiUrl("/wardrobe"));
+}
+
 export async function fetchActivePromoBanner() {
 	const headers = await sessionAuthHeaders();
 	const res = await fetch(apiUrl("/promo-banners/active"), { headers });
@@ -388,12 +437,20 @@ export async function registerUser({ displayName, phone, pin }) {
 export async function createFittingRequest({ likes, total, note, photoIds } = {}) {
 	const t = getAuthToken();
 	if (!t) throw new Error("Нужно войти в профиль");
+	const headers = {
+		Authorization: `Bearer ${t}`,
+		"Content-Type": "application/json",
+	};
+	try {
+		await ensureSessionId();
+		const sid = localStorage.getItem(SESSION_KEY);
+		if (sid) headers["X-Session-Id"] = sid;
+	} catch {
+		/* заявка уйдёт и без анонимной сессии */
+	}
 	const res = await fetch(apiUrl("/auth/fitting-request"), {
 		method: "POST",
-		headers: {
-			Authorization: `Bearer ${t}`,
-			"Content-Type": "application/json",
-		},
+		headers,
 		body: JSON.stringify({
 			likes: Number(likes) || 0,
 			total: Number(total) || 0,
@@ -411,14 +468,21 @@ export async function createFittingRequest({ likes, total, note, photoIds } = {}
 	return data;
 }
 
-/** Заявка на примерку без аккаунта (страница «О бренде» и т.п.) */
-export async function createGuestFittingRequest({ phone, note } = {}) {
+/** Заявка на примерку без аккаунта. photoIds — только вещи, которые человек лайкнул или отложил. */
+export async function createGuestFittingRequest({ phone, note, photoIds } = {}) {
+	const ids = Array.isArray(photoIds) ? photoIds.filter(Boolean) : [];
+	const headers = { "Content-Type": "application/json" };
+	if (ids.length) {
+		Object.assign(headers, await sessionAuthHeaders());
+		headers["Content-Type"] = "application/json";
+	}
 	const res = await fetch(apiUrl("/guest/fitting-request"), {
 		method: "POST",
-		headers: { "Content-Type": "application/json" },
+		headers,
 		body: JSON.stringify({
 			phone: phone ?? "",
 			note: note ?? null,
+			...(ids.length ? { photo_ids: ids } : {}),
 		}),
 	});
 	const data = await res.json().catch(() => ({}));

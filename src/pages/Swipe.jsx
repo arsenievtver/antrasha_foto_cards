@@ -828,6 +828,7 @@ export default function Swipe() {
 				onContinue={onCheckpointContinue}
 				onGoThankYou={onCheckpointThankYou}
 				onHome={() => navigate("/")}
+				onMarks={() => navigate("/mine")}
 			/>
 		);
 	}

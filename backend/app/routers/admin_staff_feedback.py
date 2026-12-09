@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from app.schemas.staff_feedback import (
     StaffFeedbackTextIn,
 )
 from app.services.a_clients import merge_feedback, set_feedback_client, split_thread
+from app.services.max_notify import send_staff_feedback_notification
 from app.services.staff_feedback import (
     author_identity,
     feedback_dict,
@@ -52,6 +53,7 @@ def list_my_feedback(
 @router.post("/mine", response_model=StaffFeedbackOut, status_code=201)
 def create_my_feedback(
     body: StaffFeedbackTextIn,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     principal: AdminPrincipal = Depends(get_admin_principal),
 ) -> dict:
@@ -60,6 +62,14 @@ def create_my_feedback(
     db.add(row)
     db.commit()
     db.refresh(row)
+    if user_id is not None and row.created_at is not None:
+        background_tasks.add_task(
+            send_staff_feedback_notification,
+            feedback_id=row.id,
+            author_label=row.author_label,
+            text=row.text,
+            created_at=row.created_at,
+        )
     return feedback_dict(row)
 
 

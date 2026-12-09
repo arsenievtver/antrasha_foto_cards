@@ -1,6 +1,7 @@
 .hv2-bottom {
 	display: flex;
 	align-items: center;
+	gap: 8px;
 	/*
 	 * Safe-area только здесь (главная immersive, без padding у shell).
 	 * Делим inset пополам: кнопки по центру зоны над home-индикатором,

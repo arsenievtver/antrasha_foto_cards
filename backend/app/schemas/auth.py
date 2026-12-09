@@ -62,7 +62,8 @@ class FittingRequestCreateResponse(BaseModel):
 
 
 class GuestFittingRequestCreateRequest(BaseModel):
-    """Заявка на примерку без регистрации — только телефон."""
+    """Заявка на примерку без регистрации — телефон и, если есть, вещи из «Моё»."""
 
     phone: str = Field(min_length=5, max_length=32)
     note: str | None = Field(default=None, max_length=1000)
+    photo_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)

@@ -14,6 +14,7 @@ export default function SwipeCheckpoint({
 	onContinue,
 	onGoThankYou,
 	onHome,
+	onMarks,
 }) {
 	const copy = getSwipeCheckpointCopy({
 		isAuthenticated,
@@ -26,6 +27,7 @@ export default function SwipeCheckpoint({
 	function onAction(id) {
 		if (id === "register") onGoThankYou();
 		else if (id === "home") onHome();
+		else if (id === "marks") onMarks?.();
 		else onContinue();
 	}
 
