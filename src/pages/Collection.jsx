@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { fetchWardrobe, loadCollection, postInteraction } from "../api/client";
+import BookmarkIcon from "../components/atelier/BookmarkIcon";
+import PieceSheet from "../components/atelier/PieceSheet";
 import GridPhoto from "../components/GridPhoto";
 import { photoBrand, photoKind } from "../utils/photoMeta";
 import "./Atelier.css";
@@ -43,70 +45,29 @@ function MineMark() {
 	);
 }
 
-function PieceCard({ photo, saved, onOpen, eager }) {
+function PieceCard({ photo, saved, busy, onOpen, onToggleSave, eager }) {
 	const brand = photoBrand(photo);
 	const kind = photoKind(photo);
 	return (
 		<article className="atelier-card">
 			<button type="button" className="atelier-card__open" onClick={() => onOpen(photo)}>
 				<div className="atelier-card__media">
-					<GridPhoto
-						url={photo.url}
-						alt={brand || kind || "Вещь из коллекции"}
-						eager={eager}
-					/>
-					{saved ? <span className="atelier-card__pip">Отложено</span> : null}
+					<GridPhoto url={photo.url} alt={brand || kind || "Из коллекции"} eager={eager} />
 				</div>
 				{brand ? <p className="atelier-card__brand">{brand}</p> : null}
 				{kind ? <p className="atelier-card__kind">{kind}</p> : null}
 			</button>
-		</article>
-	);
-}
-
-function PieceSheet({ photo, saved, disliked, busy, error, onClose, onToggleSave, onNope }) {
-	const brand = photoBrand(photo);
-	const kind = photoKind(photo);
-	return (
-		<div className="atelier-sheet" role="presentation" onClick={onClose}>
-			<div
-				className="atelier-sheet__panel"
-				role="dialog"
-				aria-modal
-				aria-label={brand || kind || "Вещь"}
-				onClick={(event) => event.stopPropagation()}
+			<button
+				type="button"
+				className={saved ? "atelier-save is-on" : "atelier-save"}
+				aria-label={saved ? "Убрать из отложенного" : "Отложить"}
+				aria-pressed={saved}
+				disabled={busy}
+				onClick={() => onToggleSave(photo)}
 			>
-				<div className="atelier-sheet__photo">
-					<img src={photo.url} alt="" />
-				</div>
-				<div className="atelier-sheet__body">
-					{brand ? <p className="atelier-sheet__brand">{brand}</p> : null}
-					<p className="atelier-sheet__kind">{kind || "Вещь"}</p>
-					<div className="atelier-sheet__actions">
-						<button
-							type="button"
-							className="atelier-sheet__primary"
-							disabled={busy}
-							onClick={onToggleSave}
-						>
-							{saved ? "Убрать из отложенного" : "Отложить"}
-						</button>
-						<button
-							type="button"
-							className="atelier-sheet__quiet"
-							disabled={busy || disliked}
-							onClick={onNope}
-						>
-							Не моё
-						</button>
-						<button type="button" className="atelier-sheet__close" onClick={onClose}>
-							Закрыть
-						</button>
-					</div>
-					{error ? <p className="atelier-sheet__err">{error}</p> : null}
-				</div>
-			</div>
-		</div>
+				<BookmarkIcon filled={saved} />
+			</button>
+		</article>
 	);
 }
 
@@ -185,24 +146,26 @@ export default function Collection() {
 		}
 	}
 
-	async function onToggleSave() {
-		if (!active || busy) return;
-		const saved = savedIds.has(active.id);
+	async function toggleSave(photo) {
+		if (!photo || busy) return;
+		const saved = savedIds.has(photo.id);
 		setBusy(true);
 		setSheetError("");
 		try {
 			await postInteraction({
-				photoId: active.id,
+				photoId: photo.id,
 				action: saved ? "unfavorite" : "favorite",
 			});
 			setSavedIds((prev) => {
 				const next = new Set(prev);
-				if (saved) next.delete(active.id);
-				else next.add(active.id);
+				if (saved) next.delete(photo.id);
+				else next.add(photo.id);
 				return next;
 			});
 		} catch (ex) {
-			setSheetError(ex.message || "Не удалось отложить");
+			const message = ex.message || "Не удалось отложить";
+			if (active?.id === photo.id) setSheetError(message);
+			else setError(message);
 		} finally {
 			setBusy(false);
 		}
@@ -278,10 +241,12 @@ export default function Collection() {
 							photo={photo}
 							eager={index < 4}
 							saved={savedIds.has(photo.id)}
+							busy={busy}
 							onOpen={(item) => {
 								setSheetError("");
 								setActive(item);
 							}}
+							onToggleSave={toggleSave}
 						/>
 					))}
 				</div>
@@ -299,7 +264,7 @@ export default function Collection() {
 					busy={busy}
 					error={sheetError}
 					onClose={() => setActive(null)}
-					onToggleSave={onToggleSave}
+					onToggleSave={() => toggleSave(active)}
 					onNope={onNope}
 				/>
 			) : null}

@@ -6,6 +6,7 @@ import {
 	fetchWardrobe,
 	postInteraction,
 } from "../api/client";
+import PieceSheet from "../components/atelier/PieceSheet";
 import GridPhoto from "../components/GridPhoto";
 import PrivacyConsent from "../components/PrivacyConsent";
 import UserMenu from "../components/UserMenu";
@@ -47,7 +48,7 @@ function PieceTile({ photo, selected, handed, onOpen, onToggle, eager }) {
 			/>
 			<button type="button" className="atelier-card__open" onClick={() => onOpen(photo)}>
 				<div className="atelier-card__media">
-					<GridPhoto url={photo.url} alt={brand || kind || "Вещь"} eager={eager} />
+					<GridPhoto url={photo.url} alt={brand || kind || "Из коллекции"} eager={eager} />
 				</div>
 				{brand ? <p className="atelier-card__brand">{brand}</p> : null}
 				{kind ? <p className="atelier-card__kind">{kind}</p> : null}
@@ -344,34 +345,7 @@ export default function Mine() {
 					)}
 				</div>
 			) : null}
-			{active ? (
-				<div className="atelier-sheet" role="presentation" onClick={() => setActive(null)}>
-					<div
-						className="atelier-sheet__panel"
-						role="dialog"
-						aria-modal
-						aria-label={photoBrand(active) || "Вещь"}
-						onClick={(event) => event.stopPropagation()}
-					>
-						<div className="atelier-sheet__photo">
-							<img src={active.url} alt="" />
-						</div>
-						<div className="atelier-sheet__body">
-							{photoBrand(active) ? (
-								<p className="atelier-sheet__brand">{photoBrand(active)}</p>
-							) : null}
-							<p className="atelier-sheet__kind">{photoKind(active) || "Вещь"}</p>
-							<button
-								type="button"
-								className="atelier-sheet__close"
-								onClick={() => setActive(null)}
-							>
-								Закрыть
-							</button>
-						</div>
-					</div>
-				</div>
-			) : null}
+			{active ? <PieceSheet photo={active} onClose={() => setActive(null)} /> : null}
 			<UserMenu hideTrigger open={userOpen} onOpenChange={setUserOpen} />
 		</div>
 	);
