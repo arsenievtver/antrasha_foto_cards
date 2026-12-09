@@ -261,7 +261,7 @@ export default function StaffFeedback() {
                   </select>
                 </div>
                 {group.rows.map((row) => (
-                  <label key={row.id} style={{ display: "flex", gap: "0.5rem", marginTop: "0.45rem" }}>
+                  <label key={row.id} style={{ display: "flex", gap: "0.5rem", marginTop: "0.45rem", alignItems: "flex-start" }}>
                     <input
                       type="checkbox"
                       checked={picked.includes(row.id)}
