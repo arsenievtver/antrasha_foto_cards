@@ -163,6 +163,24 @@ def image_bytes_to_png(raw: bytes) -> bytes:
     return buf.getvalue()
 
 
+# Сетка телефона: длинная сторона ~1200 покрывает карточку на экране с тройной плотностью.
+GRID_LONG_EDGE_PX = 1200
+GRID_WEBP_QUALITY = 78
+
+
+def grid_webp_bytes(raw: bytes) -> bytes:
+    """Полный кадр → лёгкий WebP для сетки коллекции. Оригинал не заменяет."""
+    _register_heif_once()
+    img = Image.open(io.BytesIO(raw))
+    img.load()
+    img = _apply_exif_orientation(img)
+    img = _image_to_rgb(img)
+    img = _resize_long_edge(img, GRID_LONG_EDGE_PX)
+    buf = io.BytesIO()
+    img.save(buf, format="WEBP", quality=GRID_WEBP_QUALITY, method=4)
+    return buf.getvalue()
+
+
 def png_bytes_to_webp(png_bytes: bytes, *, quality: int = 100) -> bytes:
     """PNG от Fashn → WebP для загрузки в Object Storage (качество 0–100, по умолчанию 100)."""
     img = Image.open(io.BytesIO(png_bytes))

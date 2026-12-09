@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { fetchWardrobe, loadCollection, postInteraction } from "../api/client";
+import GridPhoto from "../components/GridPhoto";
 import { photoBrand, photoKind } from "../utils/photoMeta";
 import "./Atelier.css";
 
@@ -49,12 +50,10 @@ function PieceCard({ photo, saved, onOpen, eager }) {
 		<article className="atelier-card">
 			<button type="button" className="atelier-card__open" onClick={() => onOpen(photo)}>
 				<div className="atelier-card__media">
-					<img
-						src={photo.url}
+					<GridPhoto
+						url={photo.url}
 						alt={brand || kind || "Вещь из коллекции"}
-						loading={eager ? "eager" : "lazy"}
-						decoding="async"
-						fetchPriority={eager ? "high" : "auto"}
+						eager={eager}
 					/>
 					{saved ? <span className="atelier-card__pip">Отложено</span> : null}
 				</div>

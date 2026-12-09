@@ -12,6 +12,8 @@ from app.config import Settings, settings
 _IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".bmp")
 # Исходник для Fashn живёт минуты и не должен попасть в каталог при синхронизации бакета.
 FASHN_SOURCE_PREFIX = "fashn-src/"
+# Уменьшенная копия для сетки. Тот же бакет, отдельный префикс — в каталог не синхронизируется.
+GRID_PREFIX = "grid/"
 
 
 def get_s3_client() -> BaseClient:
@@ -158,10 +160,25 @@ def bulk_delete_photo_files_from_object_storage(
     return out
 
 
+def is_grid_key(key: str) -> bool:
+    return bool(key) and (key.startswith(GRID_PREFIX) or "/grid/" in f"/{key}")
+
+
+def grid_key_for(key: str) -> str:
+    """Ключ уменьшенной копии рядом с оригиналом: grid/<путь>.webp."""
+    if is_grid_key(key):
+        return key
+    stem, dot, _ext = key.rpartition(".")
+    base = stem if dot else key
+    return f"{GRID_PREFIX}{base}.webp"
+
+
 def is_image_key(key: str) -> bool:
     if not key or key.endswith("/"):
         return False
     if key.startswith(FASHN_SOURCE_PREFIX) or f"/{FASHN_SOURCE_PREFIX}" in key:
+        return False
+    if is_grid_key(key):
         return False
     lower = key.lower()
     return any(lower.endswith(s) for s in _IMAGE_SUFFIXES)

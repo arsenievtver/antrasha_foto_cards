@@ -26,7 +26,7 @@ from app.services.feed_release_batch import (
     get_or_create_draft_batch,
     pick_draft_photo_needing_embedding,
 )
-from app.services.image_prepare import jpeg_bytes_for_fashn_file, png_bytes_to_webp
+from app.services.image_prepare import grid_webp_bytes, jpeg_bytes_for_fashn_file, png_bytes_to_webp
 from app.services.moysklad_image import record_moysklad_upload
 from app.services.photo_embedding import (
     embed_image_bytes,
@@ -37,6 +37,7 @@ from app.services.yc_photo_sync import ensure_photo_row_for_yc_key
 from app.services.yc_storage import (
     delete_fashn_source,
     public_object_url,
+    grid_key_for,
     put_fashn_source_jpeg,
     put_image_object,
 )
@@ -312,6 +313,15 @@ def run_single_ingest_job(cfg: Settings, job_id: uuid.UUID) -> None:
             bucket, prefix = _bucket_and_prefix_for_gender(cfg, job.gender)
             key = _build_result_key(prefix)
             put_image_object(bucket, key, webp_bytes, content_type="image/webp")
+            try:
+                put_image_object(
+                    bucket,
+                    grid_key_for(key),
+                    grid_webp_bytes(webp_bytes),
+                    content_type="image/webp",
+                )
+            except Exception:
+                log.warning("ai_ingest job_id=%s сетка не записалась", job_id, exc_info=True)
             db.refresh(job)
             batch_id = job.release_batch_id
             if batch_id is None:

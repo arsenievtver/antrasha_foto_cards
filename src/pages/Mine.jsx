@@ -6,6 +6,7 @@ import {
 	fetchWardrobe,
 	postInteraction,
 } from "../api/client";
+import GridPhoto from "../components/GridPhoto";
 import PrivacyConsent from "../components/PrivacyConsent";
 import UserMenu from "../components/UserMenu";
 import { useAuth } from "../context/AuthContext";
@@ -46,13 +47,7 @@ function PieceTile({ photo, selected, handed, onOpen, onToggle, eager }) {
 			/>
 			<button type="button" className="atelier-card__open" onClick={() => onOpen(photo)}>
 				<div className="atelier-card__media">
-					<img
-						src={photo.url}
-						alt={brand || kind || "Вещь"}
-						loading={eager ? "eager" : "lazy"}
-						decoding="async"
-						fetchPriority={eager ? "high" : "auto"}
-					/>
+					<GridPhoto url={photo.url} alt={brand || kind || "Вещь"} eager={eager} />
 				</div>
 				{brand ? <p className="atelier-card__brand">{brand}</p> : null}
 				{kind ? <p className="atelier-card__kind">{kind}</p> : null}
