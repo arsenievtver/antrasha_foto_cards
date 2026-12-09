@@ -120,14 +120,10 @@ export default function NotifySettingsPanel({ active = true, onPushStateChange }
 							Уведомления о новинках <strong>включены</strong>
 							{scopeLabel ? ` (${scopeLabel})` : ""}.
 						</p>
-						<p className="hv2-notify-text">
-							Можно отключить в любой момент — на этом устройстве push перестанут
-							приходить.
-						</p>
 						{error ? <p className="hv2-notify-error">{error}</p> : null}
 						<button
 							type="button"
-							className="hv2-notify-btn hv2-notify-btn--secondary"
+							className="hv2-notify-quiet"
 							onClick={handleDisable}
 							disabled={busy}
 						>

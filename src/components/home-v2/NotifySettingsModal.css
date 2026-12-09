@@ -125,6 +125,30 @@
 	box-shadow: none;
 }
 
+.hv2-notify-quiet {
+	display: block;
+	margin-top: 12px;
+	padding: 0;
+	border: 0;
+	background: none;
+	font-family: var(--um-sans, "Manrope", system-ui, sans-serif);
+	font-size: 0.66rem;
+	font-weight: 500;
+	letter-spacing: 0.18em;
+	text-transform: uppercase;
+	color: rgba(245, 240, 232, 0.42);
+	cursor: pointer;
+}
+
+.hv2-notify-quiet:hover {
+	color: rgba(245, 240, 232, 0.82);
+}
+
+.hv2-notify-quiet:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
 .hv2-notify-text--status strong {
 	color: var(--um-gold, var(--hv2-gold, #c9a96e));
 	font-weight: 500;

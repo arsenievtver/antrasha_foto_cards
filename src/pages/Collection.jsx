@@ -42,14 +42,20 @@ function MineMark() {
 	);
 }
 
-function PieceCard({ photo, saved, onOpen }) {
+function PieceCard({ photo, saved, onOpen, eager }) {
 	const brand = photoBrand(photo);
 	const kind = photoKind(photo);
 	return (
 		<article className="atelier-card">
 			<button type="button" className="atelier-card__open" onClick={() => onOpen(photo)}>
 				<div className="atelier-card__media">
-					<img src={photo.url} alt={brand || kind || "Вещь из коллекции"} />
+					<img
+						src={photo.url}
+						alt={brand || kind || "Вещь из коллекции"}
+						loading={eager ? "eager" : "lazy"}
+						decoding="async"
+						fetchPriority={eager ? "high" : "auto"}
+					/>
 					{saved ? <span className="atelier-card__pip">Отложено</span> : null}
 				</div>
 				{brand ? <p className="atelier-card__brand">{brand}</p> : null}
@@ -267,10 +273,11 @@ export default function Collection() {
 					<p className="atelier-status">В этой коллекции пока нет фотографий.</p>
 				) : null}
 				<div className="atelier-grid">
-					{photos.map((photo) => (
+					{photos.map((photo, index) => (
 						<PieceCard
 							key={photo.id}
 							photo={photo}
+							eager={index < 4}
 							saved={savedIds.has(photo.id)}
 							onOpen={(item) => {
 								setSheetError("");

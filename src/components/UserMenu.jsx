@@ -235,16 +235,6 @@ export default function UserMenu({
 								>
 									Повторить
 								</button>
-								<button
-									type="button"
-									className="user-menu-logout"
-									onClick={() => {
-										logout();
-										resetPhoneField();
-									}}
-								>
-									Выйти
-								</button>
 							</>
 						) : profile ? (
 							<>
@@ -288,17 +278,23 @@ export default function UserMenu({
 										})}
 									</section>
 								) : null}
-								<button
-									type="button"
-									className="user-menu-row"
-									onClick={() => {
-										close();
-										navigate("/mine");
-									}}
-								>
-									<span>Отложенное</span>
-									<span aria-hidden>→</span>
-								</button>
+								<section className="user-menu-cabinet" aria-label="Личный кабинет">
+									<p className="user-menu-section">Личный кабинет</p>
+									<button
+										type="button"
+										className="user-menu-cabinet__card"
+										onClick={() => {
+											close();
+											navigate("/mine");
+										}}
+									>
+										<span className="user-menu-cabinet__title">Отложенные вещи</span>
+										<span className="user-menu-cabinet__text">
+											И то, что понравилось. Заявку на примерку оставите здесь.
+										</span>
+										<span className="user-menu-cabinet__open">Открыть</span>
+									</button>
+								</section>
 								{profile.ranking_eval_enabled ? (
 									<button
 										type="button"
@@ -312,16 +308,6 @@ export default function UserMenu({
 										<span aria-hidden>→</span>
 									</button>
 								) : null}
-								<button
-									type="button"
-									className="user-menu-logout"
-									onClick={() => {
-										logout();
-										close();
-									}}
-								>
-									Выйти
-								</button>
 							</>
 						) : (
 							<>
@@ -437,6 +423,19 @@ export default function UserMenu({
 							active={open}
 							onPushStateChange={handlePushPermission}
 						/>
+						{token ? (
+							<button
+								type="button"
+								className="user-menu-exit"
+								onClick={() => {
+									logout();
+									resetPhoneField();
+									close();
+								}}
+							>
+								Выйти
+							</button>
+						) : null}
 					</div>
 				</div>
 			)}

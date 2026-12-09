@@ -4,6 +4,7 @@ import {
 	createFittingRequest,
 	createGuestFittingRequest,
 	fetchWardrobe,
+	postInteraction,
 } from "../api/client";
 import PrivacyConsent from "../components/PrivacyConsent";
 import UserMenu from "../components/UserMenu";
@@ -24,13 +25,14 @@ function isHanded(photo, localIds) {
 }
 
 function defaultSelected(saved, liked, localIds) {
-	const pool = saved.length ? saved : liked;
 	return new Set(
-		pool.filter((photo) => photo?.id && !isHanded(photo, localIds)).map((photo) => photo.id),
+		[...saved, ...liked]
+			.filter((photo) => photo?.id && !isHanded(photo, localIds))
+			.map((photo) => photo.id),
 	);
 }
 
-function PieceTile({ photo, selected, handed, onOpen, onToggle }) {
+function PieceTile({ photo, selected, handed, onOpen, onToggle, eager }) {
 	const brand = photoBrand(photo);
 	const kind = photoKind(photo);
 	return (
@@ -44,7 +46,13 @@ function PieceTile({ photo, selected, handed, onOpen, onToggle }) {
 			/>
 			<button type="button" className="atelier-card__open" onClick={() => onOpen(photo)}>
 				<div className="atelier-card__media">
-					<img src={photo.url} alt={brand || kind || "Вещь"} />
+					<img
+						src={photo.url}
+						alt={brand || kind || "Вещь"}
+						loading={eager ? "eager" : "lazy"}
+						decoding="async"
+						fetchPriority={eager ? "high" : "auto"}
+					/>
 				</div>
 				{brand ? <p className="atelier-card__brand">{brand}</p> : null}
 				{kind ? <p className="atelier-card__kind">{kind}</p> : null}
@@ -60,6 +68,8 @@ export default function Mine() {
 	const [saved, setSaved] = useState([]);
 	const [liked, setLiked] = useState([]);
 	const [selected, setSelected] = useState(() => new Set());
+	const [dropped, setDropped] = useState(() => new Set());
+	const [refreshing, setRefreshing] = useState(false);
 	const [handedIds, setHandedIds] = useState(() => readHandedIds());
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState("");
@@ -86,6 +96,7 @@ export default function Mine() {
 				setLiked(nextLiked);
 				setHandedIds(local);
 				setSelected(defaultSelected(nextSaved, nextLiked, local));
+				setDropped(new Set());
 			} catch (ex) {
 				if (!cancelled) {
 					setError(shownError(ex, "Не удалось открыть отложенное"));
@@ -101,12 +112,52 @@ export default function Mine() {
 
 	function toggle(id) {
 		setDone(false);
+		const turningOff = selected.has(id);
 		setSelected((prev) => {
 			const next = new Set(prev);
 			if (next.has(id)) next.delete(id);
 			else next.add(id);
 			return next;
 		});
+		if (!liked.some((photo) => photo.id === id)) return;
+		setDropped((prev) => {
+			const next = new Set(prev);
+			if (turningOff) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	}
+
+	async function onRefreshLikes() {
+		const ids = [...dropped];
+		if (!ids.length || refreshing) return;
+		setRefreshing(true);
+		setFormError("");
+		const gone = [];
+		try {
+			for (const id of ids) {
+				await postInteraction({ photoId: id, action: "dislike" });
+				gone.push(id);
+			}
+		} catch (ex) {
+			setFormError(ex?.message || "Не удалось убрать из «Нравится»");
+		} finally {
+			if (gone.length) {
+				const goneSet = new Set(gone);
+				setLiked((prev) => prev.filter((photo) => !goneSet.has(photo.id)));
+				setSelected((prev) => {
+					const next = new Set(prev);
+					gone.forEach((id) => next.delete(id));
+					return next;
+				});
+				setDropped((prev) => {
+					const next = new Set(prev);
+					gone.forEach((id) => next.delete(id));
+					return next;
+				});
+			}
+			setRefreshing(false);
+		}
 	}
 
 	async function onSubmit() {
@@ -182,30 +233,39 @@ export default function Mine() {
 			<p className="atelier-lead">
 				Отложенное и то, что понравилось. Из этого можно оставить заявку на примерку.
 			</p>
-			<div className="atelier-links">
-				<button type="button" onClick={() => navigate("/collection/female")}>
-					Женская коллекция
-				</button>
-				<button type="button" onClick={() => navigate("/collection/male")}>
-					Мужская коллекция
-				</button>
-			</div>
+			{hasItems ? (
+				<div className="atelier-links">
+					<button type="button" onClick={() => navigate("/collection/female")}>
+						Женская коллекция
+					</button>
+					<button type="button" onClick={() => navigate("/collection/male")}>
+						Мужская коллекция
+					</button>
+				</div>
+			) : null}
 			<div className="atelier-scroll">
 				{loading ? <p className="atelier-status">Загрузка…</p> : null}
 				{error ? <p className="atelier-error">{error}</p> : null}
 				{empty ? (
-					<p className="atelier-status">
-						Пока пусто. В коллекции можно отложить вещь или отметить её в подборе.
-					</p>
+					<div className="atelier-empty">
+						<p>Пока пусто.</p>
+						<button type="button" onClick={() => navigate("/collection/female")}>
+							Женская коллекция
+						</button>
+						<button type="button" onClick={() => navigate("/collection/male")}>
+							Мужская коллекция
+						</button>
+					</div>
 				) : null}
 				{saved.length > 0 ? (
 					<section className="atelier-section" aria-label="Отложено">
 						<h2 className="atelier-section__title">Отложено</h2>
 						<div className="atelier-grid">
-							{saved.map((photo) => (
+							{saved.map((photo, index) => (
 								<PieceTile
 									key={photo.id}
 									photo={photo}
+									eager={index < 4}
 									selected={selected.has(photo.id)}
 									handed={isHanded(photo, handedIds)}
 									onOpen={setActive}
@@ -217,12 +277,25 @@ export default function Mine() {
 				) : null}
 				{liked.length > 0 ? (
 					<section className="atelier-section" aria-label="Нравится">
-						<h2 className="atelier-section__title">Нравится</h2>
+						<div className="atelier-section__head">
+							<h2 className="atelier-section__title">Нравится</h2>
+							{dropped.size > 0 ? (
+								<button
+									type="button"
+									className="atelier-refresh"
+									disabled={refreshing}
+									onClick={onRefreshLikes}
+								>
+									{refreshing ? "Обновляем…" : "Обновить"}
+								</button>
+							) : null}
+						</div>
 						<div className="atelier-grid">
-							{liked.map((photo) => (
+							{liked.map((photo, index) => (
 								<PieceTile
 									key={photo.id}
 									photo={photo}
+									eager={saved.length === 0 && index < 4}
 									selected={selected.has(photo.id)}
 									handed={isHanded(photo, handedIds)}
 									onOpen={setActive}
