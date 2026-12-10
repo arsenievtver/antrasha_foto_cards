@@ -8,13 +8,58 @@
     flex-direction: column;
     justify-content: flex-start;
     align-items: stretch;
-    padding-top: max(8px, min(5dvh, 28px));
+    padding-top: 2px;
     flex: 1;
     min-height: 0;
     height: 100%;
     position: relative;
     overflow: hidden;
     box-sizing: border-box;
+}
+
+.swipe-leave-bar {
+    position: relative;
+    z-index: 180;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 8px;
+}
+
+.swipe-leave {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
+    font: inherit;
+    font-size: 0.72rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.swipe-leave__arrow {
+    font-size: 1rem;
+    letter-spacing: 0;
+    line-height: 1;
+}
+
+.swipe-leave:hover {
+    color: #fff;
+}
+
+.swipe-leave:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.55);
+    outline-offset: 2px;
+    border-radius: 6px;
 }
 
 .swipe-stack-wrap {
@@ -324,7 +369,7 @@
     -webkit-overflow-scrolling: touch;
     height: 100dvh;
     max-height: 100dvh;
-    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-top: calc(56px + env(safe-area-inset-top, 0px));
     padding-left: max(20px, env(safe-area-inset-left, 0px));
     padding-right: max(20px, env(safe-area-inset-right, 0px));
     padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
@@ -359,12 +404,12 @@
     color: #fff;
     overflow: visible;
     /* место под текст, чекбокс и кнопку — для пропорционального ужатия карточек */
-    --coach-reserved-y: 252px;
+    --coach-reserved-y: 300px;
 }
 
 @media not ((display-mode: standalone) or (display-mode: fullscreen)) {
     .swipe-coach-inner {
-        --coach-reserved-y: 324px;
+        --coach-reserved-y: 372px;
     }
 }
 

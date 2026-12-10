@@ -212,7 +212,9 @@ export default function Collection() {
 					<button
 						type="button"
 						className="atelier-header__pick"
-						onClick={() => navigate(`/swipe/${gender}`)}
+						onClick={() =>
+							navigate(`/swipe/${gender}`, { state: { from: "collection" } })
+						}
 					>
 						<PickMark />
 						Подобрать

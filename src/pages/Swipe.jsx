@@ -6,7 +6,7 @@ import {
 	useLayoutEffect,
 	useCallback,
 } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import {
 	motion,
 	AnimatePresence,
@@ -407,9 +407,23 @@ function SwipeStamps({ overlay, likeOpacity, skipOpacity }) {
 	);
 }
 
+function SwipeLeave({ onLeave }) {
+	return (
+		<div className="swipe-leave-bar">
+			<button type="button" className="swipe-leave" onClick={onLeave} aria-label="К коллекции">
+				<span className="swipe-leave__arrow" aria-hidden>
+					←
+				</span>
+				Коллекция
+			</button>
+		</div>
+	);
+}
+
 export default function Swipe() {
 	const { gender } = useParams();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const reduceMotion = useReducedMotion();
 	const { isAuthenticated, profile } = useAuth();
 
@@ -453,6 +467,18 @@ export default function Swipe() {
 		[-130, -DRAG_FEEDBACK_PX, 0],
 		[1, 0.5, 0],
 	);
+
+	const leaveToCollection = useCallback(() => {
+		if (location.state?.from === "collection") {
+			navigate(-1);
+			return;
+		}
+		if (gender === "male" || gender === "female") {
+			navigate(`/collection/${gender}`, { replace: true });
+			return;
+		}
+		navigate("/", { replace: true });
+	}, [gender, location.state, navigate]);
 
 	const goThankYou = useCallback(
 		(likes, total, photoIds) => {
@@ -798,7 +824,12 @@ export default function Swipe() {
 	);
 
 	if (loading) {
-		return <div className="swipe-no-images">Загрузка…</div>;
+		return (
+			<div className="swipe-container">
+				<SwipeLeave onLeave={leaveToCollection} />
+				<div className="swipe-no-images">Загрузка…</div>
+			</div>
+		);
 	}
 
 	if (phase === "feed_empty" && feedEmptyKind) {
@@ -835,9 +866,12 @@ export default function Swipe() {
 
 	if (loadError) {
 		return (
-			<div className="swipe-no-images">
-				Не удалось загрузить ленту. Запустите API (порт 8000) и Postgres.
-				<pre style={{ whiteSpace: "pre-wrap", marginTop: 8 }}>{loadError}</pre>
+			<div className="swipe-container">
+				<SwipeLeave onLeave={leaveToCollection} />
+				<div className="swipe-no-images">
+					Не удалось загрузить ленту. Запустите API (порт 8000) и Postgres.
+					<pre style={{ whiteSpace: "pre-wrap", marginTop: 8 }}>{loadError}</pre>
+				</div>
 			</div>
 		);
 	}
@@ -877,6 +911,7 @@ export default function Swipe() {
 
 	return (
 		<div className="swipe-container">
+			<SwipeLeave onLeave={leaveToCollection} />
 			{showCoach && (
 				<div
 					className="swipe-coach"
