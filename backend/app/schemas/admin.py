@@ -67,6 +67,7 @@ class AdminBrandOut(BaseModel):
     name: str
     created_at: datetime
     moysklad_id: str | None = None
+    moysklad_id_alt: str | None = None
 
 
 class AdminBrandListResponse(BaseModel):
@@ -81,6 +82,7 @@ class AdminBrandUpdateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     # Поле в запросе — записать id поставщика или сбросить (null). Нет поля — не трогать.
     moysklad_id: str | None = Field(default=None, max_length=64)
+    moysklad_id_alt: str | None = Field(default=None, max_length=64)
 
 
 class AdminFittingRequestOut(BaseModel):

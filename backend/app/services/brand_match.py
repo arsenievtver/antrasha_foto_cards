@@ -17,6 +17,7 @@ class BrandLike(Protocol):
     id: uuid.UUID
     name: str
     moysklad_id: str | None
+    moysklad_id_alt: str | None
 
 
 def normalize_brand_name(name: str | None) -> str:
@@ -26,6 +27,19 @@ def normalize_brand_name(name: str | None) -> str:
 def normalize_moysklad_id(raw: str | None) -> str | None:
     text = (raw or "").strip().lower()
     return text or None
+
+
+def brand_supplier_ids(brand: BrandLike) -> set[str]:
+    """Оба слота поставщика. Второй — жен/муж, если в МойСклад это разные карточки."""
+    found: set[str] = set()
+    for raw in (
+        getattr(brand, "moysklad_id", None),
+        getattr(brand, "moysklad_id_alt", None),
+    ):
+        sid = normalize_moysklad_id(raw)
+        if sid:
+            found.add(sid)
+    return found
 
 
 @dataclass(frozen=True)
@@ -47,7 +61,7 @@ def match_supplier(
     key = normalize_brand_name(label)
 
     if sid:
-        linked = next((b for b in brands if normalize_moysklad_id(b.moysklad_id) == sid), None)
+        linked = next((b for b in brands if sid in brand_supplier_ids(b)), None)
         if linked is not None:
             warning = None
             if key and normalize_brand_name(linked.name) != key:
@@ -66,8 +80,8 @@ def match_supplier(
         )
 
     hits = [b for b in brands if key and normalize_brand_name(b.name) == key]
-    free = [b for b in hits if not normalize_moysklad_id(b.moysklad_id)]
-    taken = [b for b in hits if normalize_moysklad_id(b.moysklad_id)]
+    free = [b for b in hits if not brand_supplier_ids(b)]
+    taken = [b for b in hits if brand_supplier_ids(b)]
 
     if len(free) == 1 and not taken:
         brand = free[0]
@@ -93,13 +107,26 @@ def match_supplier(
 
     if taken and not free:
         brand = taken[0]
+        # В МойСклад жен и муж — два поставщика, в приложении один бренд.
+        # Имя уже совпало: предлагаем его и дописываем второй id, первый не трогаем.
+        if len(brand_supplier_ids(brand)) >= 2:
+            return BrandMatch(
+                None,
+                None,
+                "none",
+                (
+                    f"Название совпадает с «{brand.name}», но у бренда уже два id МойСклад. "
+                    "Выберите бренд вручную или сбросьте лишнюю привязку."
+                ),
+            )
         return BrandMatch(
-            None,
-            None,
-            "none",
+            brand.id,
+            brand.name,
+            "name",
             (
-                f"Название похоже на «{brand.name}», но у этого бренда уже другой id МойСклад. "
-                "Выберите бренд вручную."
+                f"Название совпадает с «{brand.name}». В МойСклад это другой поставщик "
+                "(жен и муж часто заведены отдельно). Отправьте в Fashn — второй id "
+                "сохранится рядом, первый не изменится."
             ),
         )
 
@@ -121,20 +148,25 @@ def match_supplier(
 
 
 def apply_supplier_link(brand: BrandLike, supplier_id: str | None, brands: list[BrandLike]) -> str | None:
-    """Пишет id поставщика на бренд. None — можно продолжать, строка — отказ."""
+    """Пишет id поставщика на бренд. Второй id — в соседний слот, первый не затирается.
+
+    Не читает и не меняет очередь кадров. None — можно продолжать, строка — отказ.
+    """
     sid = normalize_moysklad_id(supplier_id)
     if not sid:
         return None
-    current = normalize_moysklad_id(brand.moysklad_id)
-    if current == sid:
+    if sid in brand_supplier_ids(brand):
         return None
-    if current:
-        return (
-            f"У бренда «{brand.name}» уже другой id МойСклад. "
-            "Сбросьте привязку в справочнике или выберите другой бренд."
-        )
     for other in brands:
-        if other.id != brand.id and normalize_moysklad_id(other.moysklad_id) == sid:
+        if other.id != brand.id and sid in brand_supplier_ids(other):
             return f"Этот поставщик уже привязан к бренду «{other.name}»."
-    brand.moysklad_id = sid
-    return None
+    if not normalize_moysklad_id(getattr(brand, "moysklad_id", None)):
+        brand.moysklad_id = sid
+        return None
+    if not normalize_moysklad_id(getattr(brand, "moysklad_id_alt", None)):
+        brand.moysklad_id_alt = sid
+        return None
+    return (
+        f"У бренда «{brand.name}» уже два id МойСклад. "
+        "Сбросьте лишнюю привязку в справочнике или выберите другой бренд."
+    )

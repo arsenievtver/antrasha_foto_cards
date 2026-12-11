@@ -226,7 +226,7 @@ export default function Brands() {
     if (!window.confirm(`Сбросить id МойСклад у «${b.name}»?`)) return;
     setErr("");
     try {
-      await updateBrand(b.id, { name: b.name, moysklad_id: null });
+      await updateBrand(b.id, { name: b.name, moysklad_id: null, moysklad_id_alt: null });
       await reload();
     } catch (e) {
       setErr(e.message);
@@ -255,7 +255,8 @@ export default function Brands() {
       <p style={{ color: "var(--muted)", maxWidth: 760 }}>
         Сводка по закупкам: сколько заказано, оплачено и поставлено. Откройте бренд,
         чтобы увидеть разбивку по сезонам и категориям. Id поставщика из МойСклад
-        записывается, когда кадр новой коллекции уходит в Fashn.
+        записывается, когда кадр новой коллекции уходит в Fashn. Жен и муж в МойСклад
+        могут быть двумя поставщиками одного бренда.
       </p>
 
       {err ? <p className="error">{err}</p> : null}
@@ -341,9 +342,10 @@ export default function Brands() {
                       ) : (
                         <>
                           {b.name}
-                          {b.moysklad_id ? (
+                          {b.moysklad_id || b.moysklad_id_alt ? (
                             <div style={{ color: "var(--muted)", fontSize: "0.8rem" }}>
-                              МойСклад привязан{" "}
+                              МойСклад привязан
+                              {b.moysklad_id && b.moysklad_id_alt ? " (два поставщика)" : ""}{" "}
                               <button
                                 type="button"
                                 className="secondary"

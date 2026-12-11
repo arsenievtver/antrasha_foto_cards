@@ -1576,6 +1576,16 @@ def _brand_out(b: Brand) -> AdminBrandOut:
         name=b.name,
         created_at=b.created_at,
         moysklad_id=b.moysklad_id,
+        moysklad_id_alt=b.moysklad_id_alt,
+    )
+
+
+def _supplier_id_taken(db: Session, raw: str, brand_id: uuid.UUID) -> Brand | None:
+    return db.scalar(
+        select(Brand).where(
+            Brand.id != brand_id,
+            or_(Brand.moysklad_id == raw, Brand.moysklad_id_alt == raw),
+        )
     )
 
 
@@ -1638,19 +1648,23 @@ def update_brand(
         b.name = name
         db.execute(update(Photo).where(Photo.brand_id == brand_id).values(brand=name))
         changed = True
-    if "moysklad_id" in body.model_fields_set:
-        raw = (body.moysklad_id or "").strip().lower() or None
+    for field in ("moysklad_id", "moysklad_id_alt"):
+        if field not in body.model_fields_set:
+            continue
+        raw = (getattr(body, field) or "").strip().lower() or None
+        other_field = "moysklad_id_alt" if field == "moysklad_id" else "moysklad_id"
+        if raw and getattr(b, other_field) == raw:
+            setattr(b, other_field, None)
+            changed = True
         if raw:
-            other = db.scalar(
-                select(Brand).where(Brand.moysklad_id == raw, Brand.id != b.id)
-            )
+            other = _supplier_id_taken(db, raw, b.id)
             if other is not None:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"Этот поставщик уже привязан к бренду «{other.name}»",
                 )
-        if b.moysklad_id != raw:
-            b.moysklad_id = raw
+        if getattr(b, field) != raw:
+            setattr(b, field, raw)
             changed = True
     if changed:
         try:
