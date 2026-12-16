@@ -604,9 +604,13 @@ export default function Swipe() {
 		const productTypeTag =
 			tags.find((t) => t.type === "product_type" && t.name) ||
 			tags.find((t) => t.type === "garment_type" && t.name);
+		const caption =
+			typeof currentPhoto.card_caption === "string" && currentPhoto.card_caption.trim()
+				? currentPhoto.card_caption.trim()
+				: "";
 		return {
 			brand: brandFromPhoto || brandTag?.name || "не указан",
-			productType: productTypeTag?.name || "не указан",
+			piece: caption || productTypeTag?.name || "не указана",
 		};
 	}, [currentPhoto]);
 
@@ -1005,11 +1009,6 @@ export default function Swipe() {
 										{photo.badge_label.trim()}
 									</span>
 								) : null}
-								{typeof photo.card_caption === "string" &&
-								photo.card_caption.trim() &&
-								!(isTop && showInfo) ? (
-									<p className="swipe-card-caption">{photo.card_caption.trim()}</p>
-								) : null}
 								{isTop && (
 									<SwipeStamps
 										overlay={isExiting ? overlay : null}
@@ -1020,7 +1019,7 @@ export default function Swipe() {
 								{isTop && showInfo && photoInfo ? (
 									<div className="swipe-photo-info" role="status" aria-live="polite">
 										<p>Бренд: {photoInfo.brand}</p>
-										<p>Тип изделия: {photoInfo.productType}</p>
+										<p>Вещь: {photoInfo.piece}</p>
 									</div>
 								) : null}
 							</motion.div>
