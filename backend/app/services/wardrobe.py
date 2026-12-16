@@ -130,6 +130,7 @@ def photo_card(photo: Photo, *, handed: bool) -> dict:
         "gender": photo.gender,
         "brand": photo.brand,
         "product_type": product_type_name(photo),
+        "card_caption": photo.card_caption,
         "handed_over": handed,
     }
 

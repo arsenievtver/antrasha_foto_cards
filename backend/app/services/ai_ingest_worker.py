@@ -22,6 +22,7 @@ from app.externals.http.fashn import (
     normalize_content_mode,
 )
 from app.models import AiIngestJob, Photo
+from app.services.card_caption import caption_for_job
 from app.services.feed_release_batch import (
     get_or_create_draft_batch,
     pick_draft_photo_needing_embedding,
@@ -337,6 +338,9 @@ def run_single_ingest_job(cfg: Settings, job_id: uuid.UUID) -> None:
                 feed_visible=False,
                 release_batch_id=batch_id,
             )
+            caption = caption_for_job(job)
+            if caption:
+                photo.card_caption = caption
             _complete_job(
                 db,
                 job,

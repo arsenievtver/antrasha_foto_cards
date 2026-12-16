@@ -86,6 +86,8 @@ class Photo(Base):
     price_segment: Mapped[str | None] = mapped_column(String(50), nullable=True)
     # Внешний идентификатор для связи с «МойСклад» / товарным учётом (товар, модификация и т.д.).
     moy_sklad_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    # Виды вещей на кадре, без артикула и без марки. Пусто у фото без товара МойСклад.
+    card_caption: Mapped[str | None] = mapped_column(String(160), nullable=True)
     # Показать централизованный бейдж (текст — feed_settings.card_badge_label).
     show_badge: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Инкремент при каждом сохранении тегов — optimistic locking в админке.

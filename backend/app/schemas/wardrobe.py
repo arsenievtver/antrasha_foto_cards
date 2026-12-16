@@ -9,6 +9,7 @@ class WardrobePhoto(BaseModel):
     gender: str
     brand: str | None = None
     product_type: str | None = None
+    card_caption: str | None = None
     handed_over: bool = False
 
 

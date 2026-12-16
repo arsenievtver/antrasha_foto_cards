@@ -5,6 +5,9 @@ export function photoBrand(photo) {
 }
 
 export function photoKind(photo) {
+	if (typeof photo?.card_caption === "string" && photo.card_caption.trim()) {
+		return photo.card_caption.trim();
+	}
 	if (typeof photo?.product_type === "string" && photo.product_type.trim()) {
 		return photo.product_type.trim();
 	}

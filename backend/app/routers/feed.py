@@ -82,6 +82,7 @@ def get_feed(
                 gender=p.gender,
                 source_type=p.source_type,
                 brand=p.brand,
+                card_caption=p.card_caption,
                 badge_label=badge_text if p.show_badge and badge_text else None,
                 tags=tags,
             )

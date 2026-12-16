@@ -1005,6 +1005,11 @@ export default function Swipe() {
 										{photo.badge_label.trim()}
 									</span>
 								) : null}
+								{typeof photo.card_caption === "string" &&
+								photo.card_caption.trim() &&
+								!(isTop && showInfo) ? (
+									<p className="swipe-card-caption">{photo.card_caption.trim()}</p>
+								) : null}
 								{isTop && (
 									<SwipeStamps
 										overlay={isExiting ? overlay : null}
