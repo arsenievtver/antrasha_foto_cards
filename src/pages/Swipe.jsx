@@ -608,10 +608,12 @@ export default function Swipe() {
 			typeof currentPhoto.card_caption === "string" && currentPhoto.card_caption.trim()
 				? currentPhoto.card_caption.trim()
 				: "";
-		return {
-			brand: brandFromPhoto || brandTag?.name || "не указан",
-			piece: caption || productTypeTag?.name || "не указана",
-		};
+		const piece = caption || productTypeTag?.name?.trim() || "";
+		const brand = brandFromPhoto || brandTag?.name?.trim() || "";
+		const line = [piece, brand && !piece.toLowerCase().includes(brand.toLowerCase()) ? brand : ""]
+			.filter(Boolean)
+			.join(" ");
+		return line ? { line } : null;
 	}, [currentPhoto]);
 
 	const removeBrokenPhoto = useCallback((photoId) => {
@@ -1018,8 +1020,7 @@ export default function Swipe() {
 								)}
 								{isTop && showInfo && photoInfo ? (
 									<div className="swipe-photo-info" role="status" aria-live="polite">
-										<p>Бренд: {photoInfo.brand}</p>
-										<p>Вещь: {photoInfo.piece}</p>
+										<p>{photoInfo.line}</p>
 									</div>
 								) : null}
 							</motion.div>
