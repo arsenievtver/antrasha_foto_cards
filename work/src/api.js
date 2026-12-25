@@ -128,7 +128,12 @@ export function hasWorkAccess() {
   return role === "worker" || role === "superuser";
 }
 
+export function isSuperuser() {
+  return getRole() === "superuser";
+}
+
 export function workHomePath() {
+  if (isSuperuser()) return "/store";
   if (hasProductAccess()) return "/dashboard";
   if (
     hasOutletAccess() ||
@@ -169,6 +174,17 @@ function headersAuthOnly() {
   const t = getToken();
   if (t) h.Authorization = `Bearer ${t}`;
   return h;
+}
+
+export async function loginSuperuser(username, password) {
+  const res = await fetch(apiUrl("/auth/admin/superuser"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await parseResponseJson(res);
+  if (!res.ok) throw new Error(detail(data, res.statusText));
+  return data;
 }
 
 export async function loginWorker(phone, pin) {
@@ -527,6 +543,25 @@ export async function postProcurementAiChat({ messages } = {}) {
   });
   const data = await parseResponseJson(res);
   if (!res.ok) throw new Error(detail(data, res.statusText));
+  return data;
+}
+
+export async function fetchStoreDashboard(period = "season") {
+  const res = await fetch(apiUrl(`/admin/store-dashboard?period=${encodeURIComponent(period)}`), {
+    headers: headersAuthOnly(),
+  });
+  const data = await parseResponseJson(res);
+  if (!res.ok) throw new Error(detail(data, res.statusText));
+  return data;
+}
+
+export async function refreshStoreDashboard() {
+  const res = await fetch(apiUrl("/admin/store-dashboard/refresh"), {
+    method: "POST",
+    headers: headersAuthOnly(),
+  });
+  const data = await parseResponseJson(res);
+  if (!res.ok && res.status !== 409) throw new Error(detail(data, res.statusText));
   return data;
 }
 

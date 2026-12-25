@@ -54,6 +54,10 @@ class MsMcp:
                 if e.code != 429 or attempt == 5:
                     raise
                 time.sleep(5 * (attempt + 1))
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                if attempt == 5:
+                    raise
+                time.sleep(3 * (attempt + 1))
         if not body.strip():
             return None
         if body.lstrip().startswith("{"):

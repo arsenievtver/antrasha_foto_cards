@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Shell from "./layout/Shell.jsx";
 import Login from "./pages/Login.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
+import StoreDashboard from "./pages/StoreDashboard.jsx";
 import Menu from "./pages/Menu.jsx";
 import OutletPhoto from "./pages/OutletPhoto.jsx";
 import CollectionPhoto from "./pages/CollectionPhoto.jsx";
@@ -32,6 +33,7 @@ import {
   hasProductAccess,
   hasValidSession,
   hasWorkAccess,
+  isSuperuser,
   workHomePath,
 } from "./api.js";
 
@@ -41,6 +43,11 @@ function RequireWork({ children }) {
     clearSession();
     return <Navigate to="/login" replace />;
   }
+  return children;
+}
+
+function RequireSuperuser({ children }) {
+  if (!isSuperuser()) return <Navigate to={workHomePath()} replace />;
   return children;
 }
 
@@ -96,6 +103,14 @@ export default function App() {
           }
         >
           <Route path="/" element={<HomeRedirect />} />
+          <Route
+            path="/store"
+            element={
+              <RequireSuperuser>
+                <StoreDashboard />
+              </RequireSuperuser>
+            }
+          />
           <Route
             path="/dashboard"
             element={

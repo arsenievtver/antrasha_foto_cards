@@ -28,6 +28,7 @@ from app.routers import (
     admin_ranking_eval,
     admin_staff_feedback,
     admin_warehouse_ai,
+    admin_store_dashboard,
     admin_weekly_insight,
     admin_welcome_gift,
     auth,
@@ -52,6 +53,7 @@ from app.routers import (
 from app.mcp_procurement.http import mcp_method_not_allowed, mcp_post
 from app.services.ai_ingest_worker import reset_stale_processing_jobs
 from app.services.gift_expiry_sms import run_expiry_sms_if_due
+from app.services.store_dashboard.runner import run_refresh_if_due
 from app.services.weekly_insight.runner import run_scheduled_if_due
 from app.services.yc_photo_sync import run_sync_job_commit
 
@@ -75,6 +77,16 @@ async def _yc_auto_sync_loop() -> None:
         except Exception:
             log.exception("yc_auto_sync: ошибка синхронизации с Object Storage")
         await asyncio.sleep(interval_sec)
+
+
+async def _store_dashboard_loop() -> None:
+    await asyncio.sleep(80)
+    while True:
+        try:
+            await asyncio.to_thread(run_refresh_if_due, settings)
+        except Exception:
+            log.exception("store_dashboard: ошибка планировщика")
+        await asyncio.sleep(15 * 60)
 
 
 async def _weekly_insight_loop() -> None:
@@ -131,6 +143,9 @@ async def lifespan(_app: FastAPI):
     if settings.weekly_insight_enabled and settings.moysklad_configured:
         tasks.append(asyncio.create_task(_weekly_insight_loop()))
         log.info("Недельный отчёт МойСклад: по понедельникам с %s:00 МСК", settings.weekly_insight_hour)
+    if settings.moysklad_configured:
+        tasks.append(asyncio.create_task(_store_dashboard_loop()))
+        log.info("Дашборд магазина: снимок МойСклад примерно раз в час")
     if settings.gift_expiry_sms_enabled:
         tasks.append(asyncio.create_task(_gift_expiry_sms_loop()))
         log.info("SMS о сроке сертификата: за неделю, 10:00–18:00 МСК")
@@ -176,6 +191,7 @@ app.include_router(admin_mcp_keys.router)
 app.include_router(admin_staff_feedback.router)
 app.include_router(admin_a_clients.router)
 app.include_router(admin_weekly_insight.router)
+app.include_router(admin_store_dashboard.router)
 app.add_api_route("/mcp", mcp_post, methods=["POST"], include_in_schema=False)
 app.add_api_route(
     "/mcp",

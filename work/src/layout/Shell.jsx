@@ -6,17 +6,21 @@ import {
   getToken,
   hasProductAccess,
   hasWorkAccess,
+  isSuperuser,
   setSession,
 } from "../api.js";
 
 const PERMS_REFRESH_THROTTLE_MS = 60_000;
 
-/** Таббар: только закупки (если есть «Товар») + Меню для остального. */
+/** Таббар: магазин у владельца, закупки если есть «Товар», Меню для остального. */
 function buildTabs() {
   const tabs = [];
+  if (isSuperuser()) {
+    tabs.push({ to: "/store", label: "Магазин", ico: "▣" });
+  }
   if (hasProductAccess()) {
     tabs.push(
-      { to: "/dashboard", label: "Дашборд", ico: "▣" },
+      { to: "/dashboard", label: isSuperuser() ? "Закупка" : "Дашборд", ico: isSuperuser() ? "▤" : "▣" },
       { to: "/orders", label: "Заказы", ico: "◇" },
       { to: "/payments", label: "Оплаты", ico: "◎" },
       { to: "/shipments", label: "Поставки", ico: "▢" },
@@ -119,7 +123,8 @@ export default function Shell() {
 }
 
 function getPageMeta(pathname) {
-  if (pathname === "/dashboard") return { title: "Дашборд" };
+  if (pathname === "/store") return { title: "Магазин" };
+  if (pathname === "/dashboard") return { title: isSuperuser() ? "Закупка" : "Дашборд" };
   if (pathname === "/menu") return { title: "Меню" };
   if (pathname === "/demand") return { title: "Спрос" };
   if (pathname === "/collection") return { title: "Новая коллекция" };

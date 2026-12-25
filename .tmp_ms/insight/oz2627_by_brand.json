@@ -1,0 +1,63 @@
+{
+  "as_of": "2026-12-14",
+  "totals": {
+    "brands": 1,
+    "variants": 900,
+    "purchased_qty": 1326.0,
+    "purchased_cost": 8776243,
+    "retail_value": 26970900,
+    "markup": 3.07,
+    "sold_qty": 283.0,
+    "revenue": 6186207,
+    "cogs": 2557267,
+    "margin": 3628940,
+    "margin_pct": 58.7,
+    "realized_coef": 2.42,
+    "sell_through_pct": 21.3,
+    "stock_qty": 1035.0,
+    "stock_cost": 6170768,
+    "discount_pct": 19.1,
+    "deep_discount_pct": 23.9,
+    "receipt_qty": 259.0
+  },
+  "brands": [
+    {
+      "brand": "Без марки",
+      "variants": 900,
+      "models": 254,
+      "purchased_qty": 1326.0,
+      "purchased_cost": 8776243,
+      "retail_value": 26970900,
+      "markup": 3.07,
+      "sold_qty": 283.0,
+      "revenue": 6186207,
+      "cogs": 2557267,
+      "margin": 3628940,
+      "margin_pct": 58.7,
+      "realized_coef": 2.42,
+      "unit_gap": 12823,
+      "discount_pct": 19.1,
+      "deep_discount_pct": 23.9,
+      "sell_through_pct": 21.3,
+      "stock_qty": 1035.0,
+      "stock_cost": 6170768,
+      "receipt_qty": 259.0,
+      "missing_sale_price_qty": 0.0
+    }
+  ],
+  "diagnostics": {
+    "assortment_rows": 986,
+    "variants_in_season": 900,
+    "oz2026_left_from_before": 0,
+    "turnover_rows": 3872,
+    "profit_rows": 2234,
+    "receipts": 662,
+    "returns": 17,
+    "positions": 1295,
+    "positions_matched": 260,
+    "return_positions": 21,
+    "return_positions_matched": 1,
+    "negative_qty_variants": 0,
+    "products": 338
+  }
+}

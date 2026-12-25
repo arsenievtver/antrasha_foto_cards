@@ -40,6 +40,7 @@ from app.models.gift_certificate import GiftCertificate, GiftCertificateTransact
 from app.models.user import User, UserRole
 from app.models.welcome_gift_settings import WelcomeGiftSettings
 from app.models.weekly_insight_report import WeeklyInsightReport
+from app.models.store_dashboard import StoreDashboardSnapshot
 from app.models.user_tag_pair_weight import UserTagPairWeight
 from app.models.user_tag_weight import UserTagWeight
 
@@ -97,4 +98,5 @@ __all__ = [
     "UserTagPairWeight",
     "WelcomeGiftSettings",
     "WeeklyInsightReport",
+    "StoreDashboardSnapshot",
 ]
