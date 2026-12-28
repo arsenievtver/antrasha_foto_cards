@@ -101,6 +101,12 @@ def mark_stale(db: Session) -> None:
         db.commit()
 
 
+def reset_interrupted(db: Session) -> None:
+    """При старте API незавершённые прогоны прошлого процесса уже не продолжатся."""
+    db.execute(delete(StoreDashboardSnapshot).where(StoreDashboardSnapshot.status == "running"))
+    db.commit()
+
+
 def _running(db: Session) -> bool:
     return db.scalar(select(StoreDashboardSnapshot.id).where(StoreDashboardSnapshot.status == "running").limit(1)) is not None
 
@@ -369,7 +375,7 @@ def dashboard_response(db: Session, settings: Settings, period: str, on: date | 
         "error": status["error"],
         "period": period,
     }
-    if done and done.payload:
+    if done and done.payload and (_usable(done.payload) or not settings.moysklad_configured):
         payload = done.payload
         today = _today()
         floor = date.fromisoformat(payload.get("history_from") or history_from(today).isoformat())
@@ -385,6 +391,8 @@ def dashboard_response(db: Session, settings: Settings, period: str, on: date | 
             else:
                 past_profit = (_cached_profit(settings, [(start, end)])[0], None)
         body["data"] = render_period(payload, period, today, on, past_profit)
+    elif not status["running"]:
+        body["status"] = "empty"
     return body
 
 

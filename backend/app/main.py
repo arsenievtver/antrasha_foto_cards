@@ -53,7 +53,7 @@ from app.routers import (
 from app.mcp_procurement.http import mcp_method_not_allowed, mcp_post
 from app.services.ai_ingest_worker import reset_stale_processing_jobs
 from app.services.gift_expiry_sms import run_expiry_sms_if_due
-from app.services.store_dashboard.runner import run_refresh_if_due
+from app.services.store_dashboard.runner import reset_interrupted, run_refresh_if_due
 from app.services.weekly_insight.runner import run_scheduled_if_due
 from app.services.yc_photo_sync import run_sync_job_commit
 
@@ -127,6 +127,7 @@ async def lifespan(_app: FastAPI):
     try:
         try:
             reset_stale_processing_jobs(db_boot)
+            reset_interrupted(db_boot)
         except ProgrammingError:
             db_boot.rollback()
             log.warning(

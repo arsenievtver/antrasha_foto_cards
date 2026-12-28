@@ -163,6 +163,14 @@ function periodTitle(period, from, to) {
   return `${shortDay(from)} — ${shortDay(to, true)}`;
 }
 
+function NavArrow({ dir }) {
+  return (
+    <svg viewBox="0 0 18 34" aria-hidden="true">
+      <path d={dir < 0 ? "M16 2 2 17l14 15" : "M2 2l14 15L2 32"} />
+    </svg>
+  );
+}
+
 function PeriodNav({ period, data, onPick }) {
   const prev = shiftDay(period, data.from, -1);
   const next = shiftDay(period, data.from, 1);
@@ -171,7 +179,7 @@ function PeriodNav({ period, data, onPick }) {
   return (
     <div className="sd-nav">
       <button type="button" aria-label="Предыдущий период" disabled={!canPrev} onClick={() => onPick(prev)}>
-        ‹
+        <NavArrow dir={-1} />
       </button>
       <label className="sd-nav__pick">
         <span>{periodTitle(period, data.from, data.to)}</span>
@@ -195,7 +203,7 @@ function PeriodNav({ period, data, onPick }) {
         />
       </label>
       <button type="button" aria-label="Следующий период" disabled={!data.past} onClick={() => onPick(next)}>
-        ›
+        <NavArrow dir={1} />
       </button>
     </div>
   );
