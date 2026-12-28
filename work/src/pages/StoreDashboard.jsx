@@ -34,9 +34,7 @@ function share(value) {
 function funnelValue(row, field) {
   const value = row[field];
   if (row.key === "avg_item" || row.key === "avg_check" || row.key === "median_check") return rub(value);
-  if (row.key === "conversion" || row.key === "men" || row.key === "women") return `${nOrDash(value, 1)}%`;
-  if (row.key === "stay") return `${nOrDash(value)} мин`;
-  if (row.key === "per_visitor") return rub(value);
+  if (row.key === "conversion") return `${nOrDash(value, 1)}%`;
   return nOrDash(value, row.key === "units_per_check" ? 2 : 0);
 }
 
@@ -328,14 +326,76 @@ function RevenueChart({ chart, onPickDay }) {
   );
 }
 
-function HourChart({ chart }) {
+function chartSegments(values, max) {
+  const n = values.length;
+  const segments = [];
+  let current = [];
+  values.forEach((value, i) => {
+    if (value == null) {
+      if (current.length) segments.push(current);
+      current = [];
+      return;
+    }
+    current.push({
+      x: ((i + 0.5) / n) * 100,
+      y: 100 - Math.min(100, Math.max(0, (num(value) / max) * 100)),
+    });
+  });
+  if (current.length) segments.push(current);
+  return segments;
+}
+
+function smoothPath(points) {
+  if (points.length < 2) return "";
+  if (points.length === 2) {
+    return `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)} L ${points[1].x.toFixed(2)} ${points[1].y.toFixed(2)}`;
+  }
+  const n = points.length;
+  const dx = [];
+  const slope = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    dx[i] = points[i + 1].x - points[i].x;
+    slope[i] = dx[i] ? (points[i + 1].y - points[i].y) / dx[i] : 0;
+  }
+  const tangent = new Array(n);
+  tangent[0] = slope[0];
+  tangent[n - 1] = slope[n - 2];
+  for (let i = 1; i < n - 1; i += 1) {
+    tangent[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2;
+  }
+  for (let i = 0; i < n - 1; i += 1) {
+    if (!slope[i]) {
+      tangent[i] = 0;
+      tangent[i + 1] = 0;
+      continue;
+    }
+    const a = tangent[i] / slope[i];
+    const b = tangent[i + 1] / slope[i];
+    const sum = a * a + b * b;
+    if (sum > 9) {
+      const scale = 3 / Math.sqrt(sum);
+      tangent[i] = scale * a * slope[i];
+      tangent[i + 1] = scale * b * slope[i];
+    }
+  }
+  let d = `M ${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
+  for (let i = 0; i < n - 1; i += 1) {
+    const c1x = points[i].x + dx[i] / 3;
+    const c1y = points[i].y + (tangent[i] * dx[i]) / 3;
+    const c2x = points[i + 1].x - dx[i] / 3;
+    const c2y = points[i + 1].y - (tangent[i + 1] * dx[i]) / 3;
+    d += ` C ${c1x.toFixed(2)} ${c1y.toFixed(2)}, ${c2x.toFixed(2)} ${c2y.toFixed(2)}, ${points[i + 1].x.toFixed(2)} ${points[i + 1].y.toFixed(2)}`;
+  }
+  return d;
+}
+
+function TrafficChart({ chart }) {
   const labels = chart?.labels || [];
   const current = chart?.current || [];
-  const checks = chart?.checks || [];
-  const max = Math.max(1, num(chart?.y_max) || Math.max(1, ...current));
-  if (!labels.length) return null;
+  const max = Math.max(1, num(chart?.y_max) || 1);
+  if (!labels.length || chart?.kind !== "traffic") return null;
   return (
-    <div className="sd-chart sd-chart--hours" aria-label="Трафик и чеки по часам">
+    <div className="sd-chart sd-chart--traffic" aria-label="Трафик">
       {chart.caption ? <p className="sd-chart__caption">{chart.caption}</p> : null}
       <div className="sd-chart__frame">
         <div className="sd-chart__y" aria-hidden>
@@ -349,31 +409,91 @@ function HourChart({ chart }) {
               {(chart.y_ticks || []).map((tick) => (
                 <i key={`g-${tick}`} className="sd-chart__grid" style={{ bottom: `${(num(tick) / max) * 100}%` }} />
               ))}
-              <div className="sd-chart__cols is-labeled">
-                {labels.map((label, i) => {
-                  const visitors = num(current[i]);
-                  const h = Math.max(visitors ? 2 : 0, Math.min(100, Math.round((visitors / max) * 100)));
-                  return (
-                    <div key={`${label}-${i}`} className="sd-chart__col">
-                      <div className="sd-chart__stack" style={{ height: `${h}%` }}>
-                        {checks[i] ? <span className="sd-chart__val">{checks[i]}</span> : null}
-                        <div className="sd-chart__bar sd-chart__bar--cur" />
-                      </div>
-                      {!visitors && checks[i] ? <span className="sd-chart__check">{checks[i]}</span> : null}
-                    </div>
-                  );
+              <svg className="sd-chart__line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+                {chartSegments(current, max).map((points) => {
+                  const d = smoothPath(points);
+                  return d ? <path key={d} d={d} /> : null;
                 })}
-              </div>
+              </svg>
+              {current.map((value, i) =>
+                value == null ? null : (
+                  <i
+                    key={`dot-${i}`}
+                    className="sd-chart__dot"
+                    style={{
+                      left: `${((i + 0.5) / current.length) * 100}%`,
+                      bottom: `${Math.min(100, Math.max(0, (num(value) / max) * 100))}%`,
+                    }}
+                  />
+                ),
+              )}
             </div>
           </div>
           <div className="sd-chart__x">
             {labels.map((label, i) => (
-              <span key={`x-${i}`}>{chart.ticks?.[i] ? label : null}</span>
+              <span key={`x-${i}`}>
+                {chart.ticks?.[i] ? (
+                  <>
+                    {label}
+                    {chart.sublabels?.[i] ? <small>{chart.sublabels[i]}</small> : null}
+                  </>
+                ) : null}
+              </span>
             ))}
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function TrafficBlock({ block, compare }) {
+  if (!block) return null;
+  if (!block.ready) {
+    return (
+      <section className="dash-card">
+        <h3 className="dash-card__title">Трафик</h3>
+        <p className="sd-chart__note">Нет данных счётчика</p>
+      </section>
+    );
+  }
+  const men = block.men;
+  const women = block.women;
+  return (
+    <section className="dash-card">
+      <h3 className="dash-card__title">Трафик</h3>
+      {block.hint ? <p className="sd-chart__caption">{block.hint}</p> : null}
+      <TrafficChart chart={block.chart} />
+      {men != null && women != null ? (
+        <div className="sd-gender">
+          <div className="sd-gender__bar" aria-hidden>
+            <span className="sd-gender__men" style={{ width: `${men}%` }} />
+            <span className="sd-gender__women" style={{ width: `${women}%` }} />
+          </div>
+          <div className="sd-gender__legend">
+            <span>Мужчины {nOrDash(men, 1)}%</span>
+            <span>Женщины {nOrDash(women, 1)}%</span>
+          </div>
+        </div>
+      ) : null}
+      <div className="sd-kpis sd-kpis--traffic">
+        <div>
+          <strong>{nOrDash(block.visitors)}</strong>
+          {compare && block.visitors_delta != null ? <span className={toneClass(block.visitors_delta)}>{pct(block.visitors_delta)}</span> : null}
+          <small>вошедшие</small>
+        </div>
+        <div>
+          <strong>{block.stay != null ? `${nOrDash(block.stay)} мин` : "—"}</strong>
+          {compare && block.stay_delta != null ? <span className={toneClass(block.stay_delta)}>{pct(block.stay_delta)}</span> : null}
+          <small>в бутике</small>
+        </div>
+        <div>
+          <strong>{block.per_visitor != null ? rub(block.per_visitor) : "—"}</strong>
+          {compare && block.per_visitor_delta != null ? <span className={toneClass(block.per_visitor_delta)}>{pct(block.per_visitor_delta)}</span> : null}
+          <small>с посетителя</small>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -610,12 +730,12 @@ export default function StoreDashboard() {
                 </div>
               </div>
             )}
-            {data.chart?.kind === "hours" ? (
-              <HourChart chart={data.chart} />
-            ) : data.chart?.kind !== "none" ? (
+            {data.chart?.kind !== "none" ? (
               <RevenueChart chart={data.chart} onPickDay={shown === "week" || shown === "month" ? pickDay : undefined} />
             ) : null}
           </section>
+
+          <TrafficBlock block={data.traffic_block} compare={compare} />
 
           <section className="dash-card">
             <h3 className="dash-card__title">Из чего сложилась выручка</h3>

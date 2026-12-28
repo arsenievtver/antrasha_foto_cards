@@ -193,11 +193,14 @@ class ComputeTests(unittest.TestCase):
         )
         view = render_period(payload, "day", date(2026, 12, 27))
         rows = {r["key"]: r for r in view["funnel"]}
-        self.assertEqual(view["chart"]["kind"], "hours")
-        self.assertEqual(rows["men"]["value"], 50)
-        self.assertEqual(rows["stay"]["value"], 20)
-        self.assertEqual(rows["per_visitor"]["value"], 3000)
-        self.assertEqual(sum(view["chart"]["checks"]), 1)
+        block = view["traffic_block"]
+        self.assertEqual(view["chart"]["kind"], "none")
+        self.assertNotIn("men", rows)
+        self.assertEqual(block["men"], 50)
+        self.assertEqual(block["stay"], 20)
+        self.assertEqual(block["per_visitor"], 3000)
+        self.assertEqual(block["chart"]["kind"], "traffic")
+        self.assertEqual(block["chart"]["current"], [0, 2, 0, 2, 0])
 
     def test_conversion_uses_only_counted_days(self):
         sales = [_sale(f"2026-12-{d:02d}", f"c{d}", 20000) for d in range(1, 21)]
