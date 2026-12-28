@@ -16,7 +16,6 @@ from app.services.store_dashboard.compute import (
     profit_totals,
     render_period,
     replace_days,
-    replace_demands,
 )
 from app.services.store_dashboard.periods import appg_bounds, chart_points, history_from, is_past, period_bounds
 from app.services.store_dashboard.traffic import parse_traffic
@@ -86,13 +85,15 @@ class ComputeTests(unittest.TestCase):
         days = build_days(
             [_sale("2026-12-24", "c1", 10000, units=1)],
             [{"id": "r1", "day": "2026-12-24", "sum": 2000, "units": 1}],
-            [{"id": "d1", "day": "2026-12-24", "sum": 5000}],
+            [_sale("2026-12-24", "d1", 5000, agent="company")],
         )
-        cur = aggregate_span(days, date(2026, 12, 24), date(2026, 12, 24), {"a1": "A"}, {"a1": "2026-12-24"})
-        self.assertEqual(cur["revenue"], 8000)
-        self.assertEqual(cur["checks"], 1)
+        cur = aggregate_span(days, date(2026, 12, 24), date(2026, 12, 24), {"a1": "A", "company": "A"}, {"a1": "2026-12-24"})
+        self.assertEqual(cur["revenue"], 13000)
+        self.assertEqual(cur["checks"], 2)
         self.assertEqual(cur["demand_revenue"], 5000)
-        self.assertEqual(cur["buyers_a"], 1)
+        self.assertEqual(cur["channels"]["boutique"], 8000)
+        self.assertEqual(cur["channels"]["demand"], 5000)
+        self.assertEqual(cur["buyers_a"], 2)
 
     def test_diagnosis_flags_check_drop(self):
         cur = {"revenue": 80000, "checks": 4, "avg_item": 15000, "units_per_check": 2, "markdown_units_pct": 20, "buyers_a": 2}
@@ -198,13 +199,11 @@ class ComputeTests(unittest.TestCase):
         oldest = render_period(payload, "month", date(2026, 12, 28), date(2023, 5, 1))
         self.assertFalse(oldest["compare"])
 
-    def test_replace_days_and_demands(self):
-        days = build_days([_sale("2026-12-27", "a", 100), _sale("2026-12-28", "b", 200)], [], [{"day": "2026-12-27", "sum": 50}])
+    def test_replace_days(self):
+        days = build_days([_sale("2026-12-27", "a", 100), _sale("2026-12-28", "b", 200)], [], [])
         fresh = build_days([_sale("2026-12-28", "c", 300)], [], [])
         merged = replace_days(days, fresh, date(2026, 12, 28))
         self.assertEqual([r["sales"] for r in merged], [100, 300])
-        merged = replace_demands(merged, [{"day": "2026-12-26", "sum": 70}])
-        self.assertEqual([(r["day"], r["demand_sum"]) for r in merged], [("2026-12-26", 70), ("2026-12-27", 0), ("2026-12-28", 0)])
 
     def test_profit_adds_today_to_closed_part(self):
         profits = {"closed": {"month": profit_totals(1000, 500)}, "base": {}, "today": profit_totals(1000, 0)}
@@ -231,6 +230,7 @@ class RunnerTests(unittest.TestCase):
         for name, fn in {
             "collect_retail": retail,
             "collect_demands": demands,
+            "oldest_edited_demand": lambda *_a: None,
             "profit_window": profit,
             "load_stock": lambda *_a: {},
             "_weekly_context": lambda _db: {},
@@ -256,6 +256,13 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.calls[0], ("retail", date(2026, 11, 29), tomorrow))
         self.assertEqual(nxt["full_day"], today.isoformat())
         self.assertEqual([r["day"] for r in nxt["days"]], ["2026-12-29"])
+
+    def test_morning_reloads_from_edited_demand(self):
+        first = runner.build_morning(None, None, None, date(2026, 12, 28), None)
+        self.calls.clear()
+        with patch.object(runner, "oldest_edited_demand", lambda *_a: date(2026, 10, 1)):
+            runner.build_morning(None, None, None, date(2026, 12, 29), first)
+        self.assertEqual(self.calls[0], ("retail", date(2026, 10, 1), date(2026, 12, 29)))
 
     def test_live_catches_up_missed_days(self):
         first = runner.build_morning(None, None, None, date(2026, 12, 26), None)

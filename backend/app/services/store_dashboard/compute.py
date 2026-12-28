@@ -64,7 +64,7 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
             },
         )
 
-    for s in sales:
+    for s in [*sales, *demands]:
         r = row(s["day"])
         r["sales"] += s["sum"]
         r["checks"] += 1
@@ -101,16 +101,6 @@ def replace_days(days: list[dict], fresh: list[dict], start: date) -> list[dict]
     """Заменяет все дни начиная с start свежими строками."""
     lo = start.isoformat()
     return [r for r in days if r["day"] < lo] + [r for r in fresh if r["day"] >= lo]
-
-
-def replace_demands(days: list[dict], demands: list[dict]) -> list[dict]:
-    """Перезаписывает отгрузки по всей истории, не трогая чеки."""
-    rows = {r["day"]: {**r, "demand_sum": 0.0, "demand_count": 0} for r in days}
-    for fresh in build_days([], [], demands):
-        row = rows.setdefault(fresh["day"], fresh)
-        row["demand_sum"] = fresh["demand_sum"]
-        row["demand_count"] = fresh["demand_count"]
-    return [rows[d] for d in sorted(rows)]
 
 
 def profit_totals(revenue: float, cogs: float) -> dict:
@@ -215,7 +205,7 @@ def aggregate_span(days: list[dict], start: date, end: date, segments: dict[str,
         "demand_revenue": _r(demand_sum),
         "demand_count": demand_count,
         "channels": {
-            "boutique": _r(revenue),
+            "boutique": _r(revenue - demand_sum),
             "demand": _r(demand_sum),
             "outlet": 0,
         },
@@ -656,5 +646,6 @@ def render_period(
         "stock": payload.get("stock") or {},
         "collection": weekly.get("collection"),
         "channels": cur.get("channels"),
+        "boutique_delta_pct": _change(cur["channels"]["boutique"], (base.get("channels") or {}).get("boutique")),
         "traffic_ready": traffic is not None,
     }

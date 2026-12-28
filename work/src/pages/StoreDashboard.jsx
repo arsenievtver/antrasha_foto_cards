@@ -724,7 +724,7 @@ export default function StoreDashboard() {
                 <strong>{rub(data.channels?.boutique)}</strong>
                 {compare ? (
                   <>
-                    <em className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</em>
+                    <em className={toneClass(data.boutique_delta_pct)}>{pct(data.boutique_delta_pct)}</em>
                     <small>{rub(base.channels?.boutique)}</small>
                   </>
                 ) : null}

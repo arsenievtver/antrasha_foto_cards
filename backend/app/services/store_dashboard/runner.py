@@ -25,9 +25,14 @@ from app.services.store_dashboard.compute import (
     build_payload,
     render_period,
     replace_days,
-    replace_demands,
 )
-from app.services.store_dashboard.fetch import collect_demands, collect_retail, load_stock, profit_window
+from app.services.store_dashboard.fetch import (
+    collect_demands,
+    collect_retail,
+    load_stock,
+    oldest_edited_demand,
+    profit_window,
+)
 from app.services.store_dashboard.periods import PERIODS, appg_bounds, history_from, is_past, period_bounds
 from app.services.store_dashboard.traffic import load_traffic
 from app.services.warehouse_analytics.constants import STORE_ANTRASHA_ID
@@ -45,6 +50,7 @@ MORNING_HOUR = 8
 RECHECK_DAYS = 30
 FULL_EVERY_DAYS = 7
 PAST_PROFIT_CACHE = 200
+PAYLOAD_VERSION = 2
 
 _run_lock = threading.Lock()
 _past_profit: OrderedDict[tuple[date, date], dict] = OrderedDict()
@@ -195,7 +201,12 @@ def _traffic(settings: Settings, start: date, today: date, previous: dict[str, i
 
 
 def _usable(payload: dict | None) -> bool:
-    return bool(payload and payload.get("base_day"))
+    return bool(payload and payload.get("version") == PAYLOAD_VERSION)
+
+
+def _load_days(fetcher: MsFetcher, start: date, today: date) -> list[dict]:
+    sales, returns = collect_retail(fetcher, start, today)
+    return build_days(sales, returns, collect_demands(fetcher, start, today))
 
 
 def build_morning(db: Session, settings: Settings, fetcher: MsFetcher, today: date, previous: dict | None) -> dict:
@@ -206,10 +217,13 @@ def build_morning(db: Session, settings: Settings, fetcher: MsFetcher, today: da
         or prev.get("history_from") != floor.isoformat()
         or (today - date.fromisoformat(prev["full_day"])).days >= FULL_EVERY_DAYS
     )
-    start = floor if full else min(today - timedelta(days=RECHECK_DAYS), date.fromisoformat(prev["today"]))
-    sales, returns = collect_retail(fetcher, start, today)
-    days = replace_days([] if full else prev["days"], build_days(sales, returns, []), start)
-    days = replace_demands(days, collect_demands(fetcher, floor, today))
+    start = floor
+    if not full:
+        start = min(today - timedelta(days=RECHECK_DAYS), date.fromisoformat(prev["today"]))
+        edited = oldest_edited_demand(fetcher, date.fromisoformat(prev["base_day"]) - timedelta(days=1), floor)
+        if edited:
+            start = min(start, edited)
+    days = replace_days([] if full else prev["days"], _load_days(fetcher, start, today), start)
     payload = build_payload(
         days,
         today=today,
@@ -218,6 +232,7 @@ def build_morning(db: Session, settings: Settings, fetcher: MsFetcher, today: da
         weekly=_weekly_context(db),
         traffic=_traffic(settings, start, today, None if full else prev.get("traffic")),
     )
+    payload["version"] = PAYLOAD_VERSION
     payload["base_day"] = today.isoformat()
     payload["full_day"] = today.isoformat() if full else prev["full_day"]
     return payload
@@ -225,16 +240,15 @@ def build_morning(db: Session, settings: Settings, fetcher: MsFetcher, today: da
 
 def build_live(db: Session, settings: Settings, fetcher: MsFetcher, today: date, previous: dict) -> dict:
     start = min(today, date.fromisoformat(previous["today"]))
-    sales, returns = collect_retail(fetcher, start, today)
-    fresh = build_days(sales, returns, collect_demands(fetcher, start, today))
     payload = build_payload(
-        replace_days(previous["days"], fresh, start),
+        replace_days(previous["days"], _load_days(fetcher, start, today), start),
         today=today,
         stock=previous.get("stock") or {},
         profits=_profits(fetcher, today, previous.get("profits")),
         weekly=_weekly_context(db),
         traffic=_traffic(settings, start - timedelta(days=1), today, previous.get("traffic")),
     )
+    payload["version"] = PAYLOAD_VERSION
     payload["history_from"] = previous["history_from"]
     payload["base_day"] = previous["base_day"]
     payload["full_day"] = previous["full_day"]

@@ -81,24 +81,24 @@ def _line_from_pos(pos: dict) -> dict | None:
     }
 
 
+def _sale_doc(doc: dict) -> dict | None:
+    aid, name = _agent(doc)
+    lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
+    if not lines:
+        return None
+    return {
+        "id": doc.get("id"),
+        "day": str(doc.get("moment") or "")[:10],
+        "agent_id": aid if _named(aid, name) else None,
+        "sum": round(sum(l["sum"] for l in lines), 2),
+        "listed": round(sum(l["qty"] * l["list_price"] for l in lines), 2),
+        "units": sum(l["qty"] for l in lines),
+        "markdown_units": sum(l["qty"] for l in lines if l["discount_pct"] > 20),
+    }
+
+
 def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[list[dict], list[dict]]:
-    sales = []
-    for doc in _retail_docs(fetcher, "retaildemand", date_from, date_to):
-        aid, name = _agent(doc)
-        lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
-        if not lines:
-            continue
-        sales.append(
-            {
-                "id": doc.get("id"),
-                "day": str(doc.get("moment") or "")[:10],
-                "agent_id": aid if _named(aid, name) else None,
-                "sum": round(sum(l["sum"] for l in lines), 2),
-                "listed": round(sum(l["qty"] * l["list_price"] for l in lines), 2),
-                "units": sum(l["qty"] for l in lines),
-                "markdown_units": sum(l["qty"] for l in lines if l["discount_pct"] > 20),
-            }
-        )
+    sales = [s for doc in _retail_docs(fetcher, "retaildemand", date_from, date_to) if (s := _sale_doc(doc))]
     returns = []
     for doc in _retail_docs(fetcher, "retailsalesreturn", date_from, date_to):
         lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
@@ -116,23 +116,37 @@ def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[
 
 
 def collect_demands(fetcher: MsFetcher, date_from: date, date_to: date) -> list[dict]:
+    """Отгрузки со склада бутика: та же продажа, только оплата от компании."""
+    store = fetcher.client.href("store", STORE_ANTRASHA_ID)
     docs = fetcher.rows_all(
         "/entity/demand",
         {
-            "filter": f"moment>={_moment(date_from)};moment<={_moment(date_to, end=True)};applicable=true",
+            "filter": f"moment>={_moment(date_from)};moment<={_moment(date_to, end=True)};store={store};applicable=true",
+            "expand": "positions.assortment,agent",
             "order": "moment,asc",
         },
+        page=100,
     )
     out = []
     for doc in docs:
-        out.append(
-            {
-                "id": doc.get("id"),
-                "day": str(doc.get("moment") or "")[:10],
-                "sum": _rub(doc.get("sum")),
-            }
-        )
+        rows, size = _nested_rows(doc.get("positions"))
+        if size > len(rows):
+            rows = fetcher.rows_all(f"/entity/demand/{doc['id']}/positions", {"expand": "assortment"}, page=100)
+        doc["_positions"] = rows
+        if sale := _sale_doc(doc):
+            out.append(sale)
     return out
+
+
+def oldest_edited_demand(fetcher: MsFetcher, since: date, floor: date) -> date | None:
+    """Самая ранняя дата отгрузки, изменённой начиная с since."""
+    store = fetcher.client.href("store", STORE_ANTRASHA_ID)
+    docs = fetcher.rows_all(
+        "/entity/demand",
+        {"filter": f"updated>={_moment(since)};moment>={_moment(floor)};store={store}"},
+    )
+    days = [str(d.get("moment") or "")[:10] for d in docs if d.get("moment")]
+    return date.fromisoformat(min(days)) if days else None
 
 
 def stock_cost(fetcher: MsFetcher, *, store_id: str | None = None, on: date | None = None) -> dict:
