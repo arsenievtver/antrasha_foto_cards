@@ -5,14 +5,14 @@ from __future__ import annotations
 import statistics
 from collections import defaultdict
 from datetime import date, timedelta
-from typing import Any, Iterable
+from typing import Iterable
 
 from app.services.store_dashboard.periods import (
-    CARD_DISCOUNT_MAX,
     MONTHS_RU,
     appg_bounds,
-    baseline_spans,
     chart_points,
+    history_from,
+    is_past,
     period_bounds,
 )
 from app.services.weekly_insight.compute import season_bounds
@@ -95,6 +95,40 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
         r["markdown_units"] = round(r["markdown_units"], 2)
         out.append(r)
     return out
+
+
+def replace_days(days: list[dict], fresh: list[dict], start: date) -> list[dict]:
+    """Заменяет все дни начиная с start свежими строками."""
+    lo = start.isoformat()
+    return [r for r in days if r["day"] < lo] + [r for r in fresh if r["day"] >= lo]
+
+
+def replace_demands(days: list[dict], demands: list[dict]) -> list[dict]:
+    """Перезаписывает отгрузки по всей истории, не трогая чеки."""
+    rows = {r["day"]: {**r, "demand_sum": 0.0, "demand_count": 0} for r in days}
+    for fresh in build_days([], [], demands):
+        row = rows.setdefault(fresh["day"], fresh)
+        row["demand_sum"] = fresh["demand_sum"]
+        row["demand_count"] = fresh["demand_count"]
+    return [rows[d] for d in sorted(rows)]
+
+
+def profit_totals(revenue: float, cogs: float) -> dict:
+    profit = revenue - cogs
+    return {
+        "revenue": round(revenue, 2),
+        "cogs": round(cogs, 2),
+        "profit": round(profit, 2),
+        "margin_pct": round(profit / revenue * 100, 1) if revenue else None,
+        "markup_pct": round(profit / cogs * 100, 1) if cogs else None,
+    }
+
+
+def merge_profit(*parts: dict | None) -> dict | None:
+    items = [p for p in parts if p]
+    if not items:
+        return None
+    return profit_totals(sum(p.get("revenue") or 0 for p in items), sum(p.get("cogs") or 0 for p in items))
 
 
 def abc_segments(days: list[dict], end: date, window_days: int = 730) -> dict[str, str]:
@@ -188,38 +222,6 @@ def aggregate_span(days: list[dict], start: date, end: date, segments: dict[str,
     }
 
 
-def _median_metrics(items: list[dict]) -> dict:
-    if not items:
-        return {}
-    keys = [
-        "revenue",
-        "checks",
-        "units",
-        "avg_check",
-        "median_check",
-        "units_per_check",
-        "avg_item",
-        "avg_discount_pct",
-        "markdown_units_pct",
-        "buyers_named",
-        "buyers_new",
-        "buyers_a",
-        "revenue_a",
-        "demand_revenue",
-    ]
-    out: dict[str, Any] = {}
-    for k in keys:
-        vals = [float(it[k]) for it in items if it.get(k) is not None]
-        med = _median(vals)
-        if med is None:
-            out[k] = None
-        elif k in ("units_per_check", "avg_discount_pct", "markdown_units_pct"):
-            out[k] = round(med, 2 if k == "units_per_check" else 1)
-        else:
-            out[k] = _r(med)
-    return out
-
-
 def _delta_block(cur: dict, base: dict | None) -> dict:
     if not base:
         return {}
@@ -300,18 +302,20 @@ def build_payload(
     stock: dict,
     profits: dict,
     weekly: dict | None,
+    traffic: dict[str, int] | None = None,
 ) -> dict:
     segments = abc_segments(days, today)
-    first = first_seen(days)
     a_ids = [cid for cid, seg in segments.items() if seg == "A"]
     return {
         "today": today.isoformat(),
+        "history_from": history_from(today).isoformat(),
         "days": days,
         "segments": segments,
         "a_count": len(a_ids),
         "stock": stock,
         "profits": profits,
         "weekly": weekly or {},
+        "traffic": traffic,
         "abc_now": {
             s: sum(1 for v in segments.values() if v == s) for s in ("A", "B", "C")
         },
@@ -339,8 +343,8 @@ def _percentile(values: list[int], q: float) -> float:
     return float(nums[idx])
 
 
-def _point_revenue(days: list[dict], start: date, end: date, segments: dict[str, str], first: dict[str, str]) -> int:
-    return int(aggregate_span(days, start, end, segments, first)["revenue"] or 0)
+def _revenue_index(days: list[dict]) -> dict[str, int]:
+    return {r["day"]: int(round(r["sales"] - r["returns"])) for r in days}
 
 
 def _daily_average(values: list[int], labels_today: bool) -> float | None:
@@ -352,11 +356,9 @@ def _daily_average(values: list[int], labels_today: bool) -> float | None:
 
 
 def _month_overlays(
-    days: list[dict],
+    revenue: dict[str, int],
     points: list[tuple[str, date, date]],
     today: date,
-    segments: dict[str, str],
-    first: dict[str, str],
     period: str,
 ) -> list[dict]:
     if not points:
@@ -383,14 +385,15 @@ def _month_overlays(
         daily = []
         d = start
         while d <= end:
-            daily.append(_point_revenue(days, d, d, segments, first))
+            daily.append(revenue.get(d.isoformat(), 0))
             d += timedelta(days=1)
         sample = daily[:-1] if end == today and len(daily) > 1 else daily
         avg = (sum(sample) / len(sample)) if sample else 0
         total = sum(daily)
         if period == "year":
             base_start, base_end = appg_bounds(start, end)
-            base_total = _point_revenue(days, base_start, base_end, segments, first)
+            lo, hi = base_start.isoformat(), base_end.isoformat()
+            base_total = sum(v for k, v in revenue.items() if lo <= k <= hi)
             value = total
             delta = _change(total, base_total)
         else:
@@ -410,7 +413,7 @@ def _month_overlays(
     return overlays
 
 
-def _chart(payload: dict, period: str, today: date, segments: dict[str, str], first: dict[str, str]) -> dict:
+def _chart(payload: dict, period: str, today: date, start: date, end: date) -> dict:
     if period == "day":
         return {
             "kind": "none",
@@ -430,8 +433,8 @@ def _chart(payload: dict, period: str, today: date, segments: dict[str, str], fi
             "caption": "",
             "base_name": "",
         }
-    days = payload["days"]
-    points = chart_points(period, today)
+    revenue = _revenue_index(payload["days"])
+    points = chart_points(period, start, end)
     labels = []
     sublabels = []
     current = []
@@ -439,10 +442,10 @@ def _chart(payload: dict, period: str, today: date, segments: dict[str, str], fi
     today_index = None
     for i, (label, a, b) in enumerate(points):
         labels.append(label)
-        current.append(_point_revenue(days, a, b, segments, first))
+        current.append(revenue.get(a.isoformat(), 0))
         if a <= today <= b:
             today_index = i
-        if period in ("day", "week"):
+        if period == "week":
             sublabels.append(str(a.day))
             ticks.append(True)
         elif period == "month":
@@ -453,7 +456,7 @@ def _chart(payload: dict, period: str, today: date, segments: dict[str, str], fi
             ticks.append(bool(label))
     today_in_series = today_index is not None
     kind = "labeled" if period == "week" else ("line" if period == "month" else "overlay")
-    overlays = _month_overlays(days, points, today, segments, first, period) if period in ("season", "year") else []
+    overlays = _month_overlays(revenue, points, today, period) if period in ("season", "year") else []
     avg = _daily_average(current, today_in_series) if period == "month" else None
     overlay_levels = [int(ov.get("level") or ov.get("value") or 0) for ov in overlays]
     peak = max([1, *current, int(avg or 0), *overlay_levels])
@@ -471,12 +474,10 @@ def _chart(payload: dict, period: str, today: date, segments: dict[str, str], fi
         for i, (_label, a, _b) in enumerate(points):
             if current[i] > y_max:
                 peaks.append({"day": a.isoformat(), "value": current[i]})
-    if period == "day":
-        caption = "Последние 7 дней. Сегодняшний столбец ещё может дополниться."
-    elif period == "week":
-        caption = "Дни текущей недели, с понедельника."
+    if period == "week":
+        caption = "Дни недели, с понедельника. Нажмите на день, чтобы открыть его."
     elif period == "month":
-        caption = "Каждый столбик — день. Пунктир — средняя выручка дня."
+        caption = "Каждый столбик — день. Пунктир — средняя выручка дня. Нажмите на день, чтобы открыть его."
     elif period == "season":
         caption = "Линия — выручка дня. Число — средняя выручка дня за месяц, процент — к прошлому месяцу."
     else:
@@ -484,6 +485,7 @@ def _chart(payload: dict, period: str, today: date, segments: dict[str, str], fi
     return {
         "kind": kind,
         "labels": labels,
+        "days": [a.isoformat() for _label, a, _b in points],
         "sublabels": sublabels,
         "ticks": ticks,
         "current": current,
@@ -501,68 +503,138 @@ def _chart(payload: dict, period: str, today: date, segments: dict[str, str], fi
     }
 
 
-def render_period(payload: dict, period: str, today: date | None = None) -> dict:
+def _traffic_span(traffic: dict[str, int], days: list[dict], start: date, end: date) -> dict | None:
+    """Входы и конверсия только по дням, за которые есть данные счётчика."""
+    lo, hi = start.isoformat(), end.isoformat()
+    covered = {d: v for d, v in traffic.items() if lo <= d <= hi}
+    if not covered:
+        return None
+    visitors = sum(covered.values())
+    checks = sum(r["checks"] for r in days if r["day"][:10] in covered)
+    return {"visitors": visitors, "conversion": _pct(checks, visitors)}
+
+
+def _traffic_rows(
+    traffic: dict[str, int] | None, days: list[dict], start: date, end: date, compare: bool = True
+) -> list[dict]:
+    if traffic is None:
+        return [
+            {"key": "traffic", "label": "Трафик", "value": None, "base": None, "note": "счётчик ещё не подключён"},
+            {"key": "conversion", "label": "Конверсия", "value": None, "base": None, "note": "после счётчика"},
+        ]
+    cur = _traffic_span(traffic, days, start, end)
+    if cur is None:
+        return [
+            {"key": "traffic", "label": "Трафик", "value": None, "base": None, "note": "нет данных счётчика"},
+            {"key": "conversion", "label": "Конверсия", "value": None, "base": None},
+        ]
+    first = _d(min(traffic))
+    partial = first > start
+    ya, yb = appg_bounds(start, end)
+    base = _traffic_span(traffic, days, ya, yb) if compare and first <= ya and not partial else None
+    base = base or {}
+    hint = f"с {first.day} {MONTHS_RU[first.month - 1]}" if partial else None
+    return [
+        {
+            "key": "traffic",
+            "label": "Трафик",
+            "value": cur["visitors"],
+            "base": base.get("visitors"),
+            "delta_pct": _change(cur["visitors"], base.get("visitors")),
+            "hint": hint,
+        },
+        {
+            "key": "conversion",
+            "label": "Конверсия",
+            "value": cur["conversion"],
+            "base": base.get("conversion"),
+            "delta_pct": _change(cur["conversion"], base.get("conversion")),
+            "hint": hint,
+        },
+    ]
+
+
+def current_profit(profits: dict, period: str) -> tuple[dict | None, dict | None]:
+    closed = (profits.get("closed") or {}).get(period)
+    base = (profits.get("base") or {}).get(period)
+    return merge_profit(closed, profits.get("today")), base
+
+
+def render_period(
+    payload: dict,
+    period: str,
+    today: date | None = None,
+    on: date | None = None,
+    past_profit: tuple[dict | None, dict | None] = (None, None),
+) -> dict:
     today = today or _d(payload["today"])
     days = payload.get("days") or []
-    segments = payload.get("segments") or abc_segments(days, today)
     first = first_seen(days)
-    start, end = period_bounds(period, today)
+    start, end = period_bounds(period, today, on)
+    past = is_past(period, today, on)
+    floor = _d(payload.get("history_from") or history_from(today).isoformat())
+    segments = abc_segments(days, end) if past else (payload.get("segments") or abc_segments(days, today))
     cur = aggregate_span(days, start, end, segments, first)
     ya, yb = appg_bounds(start, end)
-    base = aggregate_span(days, ya, yb, segments, first)
-    base_label = "год назад"
-    median = None
-    revenue_vs_median = None
-    if period == "day":
-        spans = baseline_spans("day", start, end)
-        median = _median_metrics([aggregate_span(days, a, b, segments, first) for a, b in spans])
-        revenue_vs_median = _change(cur.get("revenue"), (median or {}).get("revenue"))
+    compare = period != "day" and ya >= floor
+    base = aggregate_span(days, ya, yb, segments, first) if compare else {}
 
-    profits = payload.get("profits") or {}
-    profit = profits.get(period)
-    profit_base = profits.get(f"{period}_base")
-    diagnosis = diagnose(cur, base, profit, profit_base, period)
+    profit, profit_base = past_profit if past else current_profit(payload.get("profits") or {}, period)
+    if not compare:
+        profit_base = None
+    diagnosis = diagnose(cur, base, profit, profit_base, period) if compare else None
     weekly = payload.get("weekly") or {}
-    season_start, season_code = season_bounds(today)
+    season_start, season_code = season_bounds(end)
 
+    def row(key: str, label: str) -> dict:
+        return {
+            "key": key,
+            "label": label,
+            "value": cur.get(key),
+            "base": base.get(key),
+            "delta_pct": _change(cur.get(key), base.get(key)),
+        }
+
+    traffic = payload.get("traffic")
     funnel = [
-        {"key": "traffic", "label": "Трафик", "value": None, "base": None, "note": "счётчик ещё не подключён"},
-        {"key": "conversion", "label": "Конверсия", "value": None, "base": None, "note": "после счётчика"},
-        {"key": "checks", "label": "Чеки", "value": cur.get("checks"), "base": base.get("checks"), "delta_pct": _change(cur.get("checks"), base.get("checks"))},
-        {"key": "units_per_check", "label": "Вещей в чеке", "value": cur.get("units_per_check"), "base": base.get("units_per_check"), "delta_pct": _change(cur.get("units_per_check"), base.get("units_per_check"))},
-        {"key": "avg_item", "label": "Цена вещи", "value": cur.get("avg_item"), "base": base.get("avg_item"), "delta_pct": _change(cur.get("avg_item"), base.get("avg_item"))},
-        {"key": "avg_check", "label": "Средний чек", "value": cur.get("avg_check"), "base": base.get("avg_check"), "delta_pct": _change(cur.get("avg_check"), base.get("avg_check"))},
-        {"key": "median_check", "label": "Медианный чек", "value": cur.get("median_check"), "base": base.get("median_check"), "delta_pct": _change(cur.get("median_check"), base.get("median_check"))},
+        *_traffic_rows(traffic, days, start, end, compare),
+        row("checks", "Чеки"),
+        row("units_per_check", "Вещей в чеке"),
+        row("avg_item", "Цена вещи"),
+        row("avg_check", "Средний чек"),
+        row("median_check", "Медианный чек"),
     ]
 
     watch_ids = set(weekly.get("watch_ids") or [])
     returned = 0
     returned_rev = 0.0
+    period_rows = _in_span(days, start, end)
     period_buyers = set()
-    for row in _in_span(days, start, end):
-        period_buyers.update((row.get("buyers") or {}).keys())
-    for cid in period_buyers:
-        if cid in watch_ids:
-            returned += 1
-            returned_rev += sum((row.get("buyers") or {}).get(cid, 0) for row in _in_span(days, start, end))
+    for r in period_rows:
+        period_buyers.update((r.get("buyers") or {}).keys())
+    for cid in period_buyers & watch_ids:
+        returned += 1
+        returned_rev += sum((r.get("buyers") or {}).get(cid, 0) for r in period_rows)
 
     return {
         "period": period,
         "from": start.isoformat(),
         "to": end.isoformat(),
+        "today": today.isoformat(),
+        "history_from": floor.isoformat(),
+        "past": past,
+        "compare": compare,
         "season_code": season_code,
         "season_from": season_start.isoformat(),
-        "base_label": base_label,
+        "base_label": "год назад" if compare else "",
         "diagnosis": diagnosis,
         "current": cur,
-        "base": base,
-        "median": median,
-        "revenue_vs_median": revenue_vs_median,
+        "base": base or None,
         "delta_pct": _delta_block(cur, base),
         "profit": profit,
         "profit_base": profit_base,
         "funnel": funnel,
-        "chart": _chart(payload, period, today, segments, first),
+        "chart": _chart(payload, period, today, start, end),
         "clients": {
             "a_count": payload.get("a_count"),
             "abc_counts": payload.get("abc_now"),
@@ -584,5 +656,5 @@ def render_period(payload: dict, period: str, today: date | None = None) -> dict
         "stock": payload.get("stock") or {},
         "collection": weekly.get("collection"),
         "channels": cur.get("channels"),
-        "traffic_ready": False,
+        "traffic_ready": traffic is not None,
     }

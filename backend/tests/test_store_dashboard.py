@@ -5,8 +5,21 @@ from __future__ import annotations
 import unittest
 from datetime import date
 
-from app.services.store_dashboard.compute import aggregate_span, build_days, diagnose, render_period, build_payload
-from app.services.store_dashboard.periods import baseline_spans, chart_points, period_bounds
+from unittest.mock import patch
+
+from app.services.store_dashboard import runner
+from app.services.store_dashboard.compute import (
+    aggregate_span,
+    build_days,
+    build_payload,
+    diagnose,
+    profit_totals,
+    render_period,
+    replace_days,
+    replace_demands,
+)
+from app.services.store_dashboard.periods import appg_bounds, chart_points, history_from, is_past, period_bounds
+from app.services.store_dashboard.traffic import parse_traffic
 
 
 def _sale(day: str, check: str, total: float, agent: str | None = "a1", units: float = 1, discount: float = 10) -> dict:
@@ -32,30 +45,40 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(start, date(2026, 8, 1))
         self.assertEqual(end, date(2026, 12, 25))
 
-    def test_day_baseline_is_eight_weeks(self):
-        spans = baseline_spans("day", date(2026, 12, 25), date(2026, 12, 25))
-        self.assertEqual(len(spans), 8)
-        self.assertEqual(spans[0][0], date(2026, 12, 18))
-
     def test_month_chart_has_days(self):
-        pts = chart_points("month", date(2026, 12, 3))
+        pts = chart_points("month", *period_bounds("month", date(2026, 12, 3)))
         self.assertEqual([p[0] for p in pts], ["1", "2", "3"])
 
     def test_week_chart_is_days_from_monday(self):
-        pts = chart_points("week", date(2026, 12, 25))
+        pts = chart_points("week", *period_bounds("week", date(2026, 12, 25)))
         self.assertEqual([p[0] for p in pts], ["пн", "вт", "ср", "чт", "пт"])
         self.assertEqual(pts[0][1], date(2026, 12, 21))
 
     def test_season_chart_is_daily(self):
-        pts = chart_points("season", date(2026, 12, 25))
+        pts = chart_points("season", *period_bounds("season", date(2026, 12, 25)))
         self.assertEqual(pts[0][1], date(2026, 8, 1))
         self.assertEqual(pts[-1][1], date(2026, 12, 25))
         self.assertGreater(len(pts), 100)
 
     def test_year_chart_is_daily(self):
-        pts = chart_points("year", date(2026, 12, 25))
+        pts = chart_points("year", *period_bounds("year", date(2026, 12, 25)))
         self.assertEqual(pts[0][1], date(2026, 1, 1))
         self.assertEqual(len(pts), 359)
+
+    def test_past_periods_are_whole(self):
+        today = date(2026, 12, 28)
+        self.assertEqual(period_bounds("week", today, date(2025, 11, 27)), (date(2025, 11, 24), date(2025, 11, 30)))
+        self.assertEqual(period_bounds("month", today, date(2025, 2, 10)), (date(2025, 2, 1), date(2025, 2, 28)))
+        self.assertEqual(period_bounds("day", today, date(2027, 1, 5)), (today, today))
+        self.assertEqual(period_bounds("year", today, date(2025, 1, 1)), (date(2026, 1, 1), today))
+        self.assertTrue(is_past("month", today, date(2026, 11, 1)))
+        self.assertFalse(is_past("month", today, date(2026, 12, 3)))
+
+    def test_full_month_compares_with_full_month(self):
+        self.assertEqual(appg_bounds(date(2025, 2, 1), date(2025, 2, 28)), (date(2024, 2, 1), date(2024, 2, 29)))
+
+    def test_history_covers_three_years(self):
+        self.assertEqual(history_from(date(2026, 12, 28)), date(2023, 1, 1))
 
 
 class ComputeTests(unittest.TestCase):
@@ -95,7 +118,9 @@ class ComputeTests(unittest.TestCase):
         self.assertEqual(week["base_label"], "год назад")
         day = render_period(payload, "day", date(2026, 12, 20))
         self.assertEqual(day["chart"]["kind"], "none")
-        self.assertIsNotNone(day["median"])
+        self.assertFalse(day["compare"])
+        self.assertIsNone(day["base"])
+        self.assertIsNone(day["diagnosis"])
         season = render_period(payload, "season", date(2026, 12, 20))
         self.assertEqual(season["chart"]["kind"], "overlay")
         self.assertTrue(season["chart"]["overlays"])
@@ -127,3 +152,115 @@ class ComputeTests(unittest.TestCase):
         self.assertEqual(jan["delta_pct"], 100.0)
         self.assertLess(chart["y_max"], 200000)
         self.assertIn("прошлого года", chart["caption"])
+
+    def test_traffic_skips_missing_days(self):
+        body = [{"statistics": [
+            {"date": "2026-12-24", "pc": {"input": -1}},
+            {"date": "2026-12-25", "pc": {"input": 7}},
+            {"date": "2026-12-26", "pc": {"input": 0}},
+        ]}]
+        self.assertEqual(parse_traffic(body), {"2026-12-25": 7, "2026-12-26": 0})
+
+    def test_conversion_uses_only_counted_days(self):
+        sales = [_sale(f"2026-12-{d:02d}", f"c{d}", 20000) for d in range(1, 21)]
+        days = build_days(sales, [], [])
+        traffic = {f"2026-12-{d:02d}": 10 for d in range(11, 21)}
+        payload = build_payload(days, today=date(2026, 12, 20), stock={}, profits={}, weekly={}, traffic=traffic)
+        view = render_period(payload, "month", date(2026, 12, 20))
+        rows = {r["key"]: r for r in view["funnel"]}
+        self.assertTrue(view["traffic_ready"])
+        self.assertEqual(rows["traffic"]["value"], 100)
+        self.assertEqual(rows["traffic"]["hint"], "с 11 дек")
+        self.assertIsNone(rows["traffic"]["base"])
+        self.assertEqual(rows["conversion"]["value"], 10.0)
+        day = {r["key"]: r for r in render_period(payload, "day", date(2026, 12, 20))["funnel"]}
+        self.assertIsNone(day["traffic"]["hint"])
+
+    def test_traffic_compares_with_last_year(self):
+        days = build_days([_sale("2025-12-01", "y", 10000), _sale("2026-12-01", "c", 10000)], [], [])
+        traffic = {"2025-12-01": 20, "2026-12-01": 10}
+        payload = build_payload(days, today=date(2026, 12, 1), stock={}, profits={}, weekly={}, traffic=traffic)
+        rows = {r["key"]: r for r in render_period(payload, "month", date(2026, 12, 1))["funnel"]}
+        self.assertEqual(rows["traffic"]["base"], 20)
+        self.assertEqual(rows["traffic"]["delta_pct"], -50.0)
+        self.assertEqual(rows["conversion"]["base"], 5.0)
+
+    def test_past_month_view(self):
+        sales = [_sale("2024-11-10", "y", 10000), _sale("2025-11-10", "c", 30000), _sale("2026-12-01", "n", 5000)]
+        payload = build_payload(build_days(sales, [], []), today=date(2026, 12, 28), stock={}, profits={}, weekly={})
+        view = render_period(payload, "month", date(2026, 12, 28), date(2025, 11, 5))
+        self.assertTrue(view["past"])
+        self.assertEqual(view["current"]["revenue"], 30000)
+        self.assertEqual(view["base"]["revenue"], 10000)
+        self.assertEqual(len(view["chart"]["current"]), 30)
+        self.assertIsNone(view["chart"]["today_index"])
+        self.assertEqual(view["chart"]["average"], 1000)
+        oldest = render_period(payload, "month", date(2026, 12, 28), date(2023, 5, 1))
+        self.assertFalse(oldest["compare"])
+
+    def test_replace_days_and_demands(self):
+        days = build_days([_sale("2026-12-27", "a", 100), _sale("2026-12-28", "b", 200)], [], [{"day": "2026-12-27", "sum": 50}])
+        fresh = build_days([_sale("2026-12-28", "c", 300)], [], [])
+        merged = replace_days(days, fresh, date(2026, 12, 28))
+        self.assertEqual([r["sales"] for r in merged], [100, 300])
+        merged = replace_demands(merged, [{"day": "2026-12-26", "sum": 70}])
+        self.assertEqual([(r["day"], r["demand_sum"]) for r in merged], [("2026-12-26", 70), ("2026-12-27", 0), ("2026-12-28", 0)])
+
+    def test_profit_adds_today_to_closed_part(self):
+        profits = {"closed": {"month": profit_totals(1000, 500)}, "base": {}, "today": profit_totals(1000, 0)}
+        payload = build_payload([], today=date(2026, 12, 28), stock={}, profits=profits, weekly={})
+        self.assertEqual(render_period(payload, "month", date(2026, 12, 28))["profit"]["margin_pct"], 75.0)
+
+
+class RunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+
+        def retail(_f, a, b):
+            self.calls.append(("retail", a, b))
+            return [_sale(b.isoformat(), "x", 1000)], []
+
+        def demands(_f, a, b):
+            self.calls.append(("demand", a, b))
+            return []
+
+        def profit(_f, a, b, store_id=None):
+            self.calls.append(("profit", a, b))
+            return profit_totals(100, 50)
+
+        for name, fn in {
+            "collect_retail": retail,
+            "collect_demands": demands,
+            "profit_window": profit,
+            "load_stock": lambda *_a: {},
+            "_weekly_context": lambda _db: {},
+            "_traffic": lambda *_a: None,
+        }.items():
+            patcher = patch.object(runner, name, fn)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_morning_then_live(self):
+        today = date(2026, 12, 28)
+        first = runner.build_morning(None, None, None, today, None)
+        self.assertEqual(self.calls[0], ("retail", date(2023, 1, 1), today))
+
+        self.calls.clear()
+        live = runner.build_live(None, None, None, today, first)
+        self.assertEqual(self.calls, [("retail", today, today), ("demand", today, today), ("profit", today, today)])
+        self.assertEqual(len(live["days"]), 1)
+
+        self.calls.clear()
+        tomorrow = date(2026, 12, 29)
+        nxt = runner.build_morning(None, None, None, tomorrow, live)
+        self.assertEqual(self.calls[0], ("retail", date(2026, 11, 29), tomorrow))
+        self.assertEqual(nxt["full_day"], today.isoformat())
+        self.assertEqual([r["day"] for r in nxt["days"]], ["2026-12-29"])
+
+    def test_live_catches_up_missed_days(self):
+        first = runner.build_morning(None, None, None, date(2026, 12, 26), None)
+        self.calls.clear()
+        live = runner.build_live(None, None, None, date(2026, 12, 28), first)
+        self.assertEqual(self.calls[0], ("retail", date(2026, 12, 26), date(2026, 12, 28)))
+        self.assertEqual(live["profits"]["day"], "2026-12-28")
+        self.assertEqual(live["base_day"], "2026-12-26")

@@ -546,8 +546,10 @@ export async function postProcurementAiChat({ messages } = {}) {
   return data;
 }
 
-export async function fetchStoreDashboard(period = "season") {
-  const res = await fetch(apiUrl(`/admin/store-dashboard?period=${encodeURIComponent(period)}`), {
+export async function fetchStoreDashboard(period = "season", on = null) {
+  const params = new URLSearchParams({ period });
+  if (on) params.set("on", on);
+  const res = await fetch(apiUrl(`/admin/store-dashboard?${params}`), {
     headers: headersAuthOnly(),
   });
   const data = await parseResponseJson(res);

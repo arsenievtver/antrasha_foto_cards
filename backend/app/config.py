@@ -199,6 +199,19 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("MOYSKLAD_TOKEN", "moysklad_token"),
     )
+    # Счётчик посетителей MegaCount через API Omega.
+    omega_api_url: str = Field(
+        default="https://ru5.omegacount.ru",
+        validation_alias=AliasChoices("OMEGA_API_URL", "omega_api_url"),
+    )
+    omega_api_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("OMEGA_API_TOKEN", "omega_api_token"),
+    )
+    omega_level_id: int | None = Field(
+        default=None,
+        validation_alias=AliasChoices("OMEGA_LEVEL_ID", "omega_level_id"),
+    )
     # Недельный отчёт по МойСклад: в понедельник с этого часа по Москве (нужен MOYSKLAD_TOKEN).
     weekly_insight_enabled: bool = Field(
         default=True,
@@ -386,6 +399,10 @@ class Settings(BaseSettings):
     @property
     def moysklad_configured(self) -> bool:
         return bool(self.moysklad_token and str(self.moysklad_token).strip())
+
+    @property
+    def omega_configured(self) -> bool:
+        return bool(self.omega_api_token and str(self.omega_api_token).strip() and self.omega_level_id)
 
 
 settings = Settings()

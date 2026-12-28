@@ -27,9 +27,14 @@ function nOrDash(value, digits = 0) {
   return num(value).toLocaleString("ru-RU", { maximumFractionDigits: digits });
 }
 
+function share(value) {
+  return value == null ? "—" : `${nOrDash(value, 1)}%`;
+}
+
 function funnelValue(row, field) {
   const value = row[field];
   if (row.key === "avg_item" || row.key === "avg_check" || row.key === "median_check") return rub(value);
+  if (row.key === "conversion") return `${nOrDash(value, 1)}%`;
   return nOrDash(value, row.key === "units_per_check" ? 2 : 0);
 }
 
@@ -122,7 +127,81 @@ function seriesPoints(values, max) {
     .join(" ");
 }
 
-function RevenueChart({ chart }) {
+const BROWSABLE = new Set(["day", "week", "month"]);
+
+function parseDay(iso) {
+  return new Date(`${iso}T00:00:00`);
+}
+
+function isoDay(d) {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function shiftDay(period, iso, step) {
+  const d = parseDay(iso);
+  if (period === "month") return isoDay(new Date(d.getFullYear(), d.getMonth() + step, 1));
+  d.setDate(d.getDate() + step * (period === "week" ? 7 : 1));
+  return isoDay(d);
+}
+
+function shortDay(iso, withYear = false) {
+  return parseDay(iso).toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "short",
+    ...(withYear ? { year: "numeric" } : {}),
+  });
+}
+
+function periodTitle(period, from, to) {
+  const d = parseDay(from);
+  if (period === "month") return d.toLocaleDateString("ru-RU", { month: "long", year: "numeric" });
+  if (period === "day") {
+    return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
+  }
+  return `${shortDay(from)} — ${shortDay(to, true)}`;
+}
+
+function PeriodNav({ period, data, onPick }) {
+  const prev = shiftDay(period, data.from, -1);
+  const next = shiftDay(period, data.from, 1);
+  const canPrev = data.from > data.history_from;
+  const isMonth = period === "month";
+  return (
+    <div className="sd-nav">
+      <button type="button" aria-label="Предыдущий период" disabled={!canPrev} onClick={() => onPick(prev)}>
+        ‹
+      </button>
+      <label className="sd-nav__pick">
+        <span>{periodTitle(period, data.from, data.to)}</span>
+        <input
+          type={isMonth ? "month" : "date"}
+          aria-label="Выбрать дату"
+          value={isMonth ? data.from.slice(0, 7) : data.from}
+          min={isMonth ? data.history_from.slice(0, 7) : data.history_from}
+          max={isMonth ? data.today.slice(0, 7) : data.today}
+          onClick={(e) => {
+            try {
+              e.currentTarget.showPicker?.();
+            } catch {
+              /* браузер откроет выбор сам */
+            }
+          }}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v) onPick(isMonth ? `${v}-01` : v);
+          }}
+        />
+      </label>
+      <button type="button" aria-label="Следующий период" disabled={!data.past} onClick={() => onPick(next)}>
+        ›
+      </button>
+    </div>
+  );
+}
+
+function RevenueChart({ chart, onPickDay }) {
   const labels = chart?.labels || [];
   const current = chart?.current || [];
   const max = Math.max(1, num(chart?.y_max) || Math.max(1, ...current));
@@ -186,7 +265,15 @@ function RevenueChart({ chart }) {
                 const h = Math.max(current[i] ? 2 : 0, Math.min(100, Math.round(raw)));
                 const today = chart.today_index === i;
                 return (
-                  <div key={`${label}-${i}`} className={`sd-chart__col${today ? " is-today" : ""}${peak ? " is-peak" : ""}`}>
+                  <div
+                    key={`${label}-${i}`}
+                    className={`sd-chart__col${today ? " is-today" : ""}${peak ? " is-peak" : ""}${onPickDay ? " is-pickable" : ""}`}
+                    role={onPickDay ? "button" : undefined}
+                    tabIndex={onPickDay ? 0 : undefined}
+                    aria-label={onPickDay ? `${shortDay(chart.days[i])}: ${rub(current[i])}` : undefined}
+                    onClick={onPickDay ? () => onPickDay(chart.days[i]) : undefined}
+                    onKeyDown={onPickDay ? (e) => e.key === "Enter" && onPickDay(chart.days[i]) : undefined}
+                  >
                     <div className="sd-chart__stack" style={{ height: `${h}%` }}>
                       {chart.show_values ? <span className="sd-chart__val">{barValue(current[i])}</span> : null}
                       <div className="sd-chart__bar sd-chart__bar--cur" />
@@ -264,24 +351,28 @@ function StatusBar({ aStatus }) {
 
 export default function StoreDashboard() {
   const [period, setPeriod] = useState("season");
+  const [on, setOn] = useState(null);
   const [payload, setPayload] = useState(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pull, setPull] = useState(0);
   const pullStart = useRef(null);
-  const pollRef = useRef(null);
+  const requestId = useRef(0);
+  const anchor = BROWSABLE.has(period) ? on : null;
 
-  const load = useCallback(async (nextPeriod = period) => {
-    const data = await fetchStoreDashboard(nextPeriod);
-    setPayload(data);
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    const data = await fetchStoreDashboard(period, anchor);
+    if (id === requestId.current) setPayload(data);
     return data;
-  }, [period]);
+  }, [period, anchor]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setErr("");
-    load(period)
+    load()
       .catch((e) => {
         if (active) setErr(e.message);
       })
@@ -291,58 +382,73 @@ export default function StoreDashboard() {
     return () => {
       active = false;
     };
-  }, [period, load]);
+  }, [load]);
 
+  const running = payload?.status === "running";
   useEffect(() => {
-    if (payload?.status !== "running") {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-      setRefreshing(false);
-      return undefined;
-    }
-    setRefreshing(true);
-    pollRef.current = setInterval(() => {
-      load(period).catch(() => {});
-    }, 4000);
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [payload?.status, period, load]);
+    if (!running) return undefined;
+    const timer = setInterval(() => {
+      load().catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [running, load]);
 
   async function onRefresh() {
+    if (refreshing || running) return;
     setRefreshing(true);
     setErr("");
     try {
       await refreshStoreDashboard();
-      await load(period);
+      await load();
     } catch (e) {
       setErr(e.message);
+    } finally {
       setRefreshing(false);
     }
   }
 
   function onTouchStart(e) {
-    if (window.scrollY <= 0) pullStart.current = e.touches[0].clientY;
+    pullStart.current = window.scrollY <= 0 ? e.touches[0].clientY : null;
   }
-  function onTouchEnd(e) {
+  function onTouchMove(e) {
     if (pullStart.current == null) return;
-    const dy = e.changedTouches[0].clientY - pullStart.current;
+    const dy = e.touches[0].clientY - pullStart.current;
+    setPull(dy > 0 && window.scrollY <= 0 ? Math.min(dy, 100) : 0);
+  }
+  function onTouchEnd() {
+    if (pullStart.current == null) return;
     pullStart.current = null;
-    if (dy > 70) onRefresh();
+    if (pull >= 70) onRefresh();
+    setPull(0);
   }
 
   const data = payload?.data;
   const cur = data?.current || {};
+  const base = data?.base || {};
   const profit = data?.profit || {};
   const profitBase = data?.profit_base || {};
   const clients = data?.clients || {};
   const weekly = clients.weekly || {};
   const stock = data?.stock || {};
+  const compare = Boolean(data?.compare);
+  const past = Boolean(data?.past);
+  const busy = refreshing || running;
+  const shown = data?.period || period;
+  const listMod = compare ? "" : " is-plain";
+
+  function pickDay(day) {
+    setOn(day);
+    setPeriod("day");
+  }
 
   return (
-    <div className="sd" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div className="sd" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+      {pull > 10 ? (
+        <div className="sd-pull" style={{ height: `${pull / 2}px` }}>
+          {pull >= 70 ? "Отпустите, чтобы обновить" : "Потяните, чтобы обновить"}
+        </div>
+      ) : null}
+
       <div className="sd-tabs" role="tablist" aria-label="Период">
         {PERIODS.map((p) => (
           <button
@@ -358,93 +464,120 @@ export default function StoreDashboard() {
         ))}
       </div>
 
+      {data && BROWSABLE.has(period) && shown === period ? <PeriodNav period={period} data={data} onPick={setOn} /> : null}
+
       <div className="sd-meta">
-        <span>
-          {data ? `${data.from} — ${data.to}` : "Снимок магазина"}
-          {payload?.generated_at ? ` · ${whenLabel(payload.generated_at)}` : ""}
-        </span>
-        <button type="button" className="sd-refresh" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? "Обновляю…" : "Обновить"}
+        {past ? (
+          <button type="button" className="sd-now" onClick={() => setOn(null)}>
+            Вернуться к сегодня
+          </button>
+        ) : (
+          <span>{data && !BROWSABLE.has(shown) ? `${shortDay(data.from)} — ${shortDay(data.to, true)}` : ""}</span>
+        )}
+        <button type="button" className="sd-refresh" onClick={onRefresh} disabled={busy} title="Обновить данные за сегодня">
+          {busy ? "Обновляю…" : payload?.generated_at ? `обновлено ${whenLabel(payload.generated_at)}` : "Обновить"}
         </button>
       </div>
 
       {loading && !data ? <p className="loading">Загрузка…</p> : null}
       {err ? <p className="error">{err}</p> : null}
-      {!loading && !data && payload?.status === "running" ? (
+      {!loading && !data && running ? (
         <p className="loading">Собираю цифры из МойСклад, это займёт несколько минут.</p>
       ) : null}
-      {!loading && !data && payload?.error ? <p className="error">{payload.error}</p> : null}
+      {!loading && !running && payload?.error ? <p className="error">{payload.error}</p> : null}
       {!loading && !data && payload?.status === "empty" && !payload?.error ? (
-        <p className="loading">Снимок ещё не собран. Нажмите «Обновить».</p>
+        <p className="loading">Данных пока нет. Потяните экран вниз, чтобы собрать их.</p>
       ) : null}
 
       {data ? (
-        <>
-          <section className={`sd-diag sd-diag--${data.diagnosis?.tone || "neutral"}`}>
-            <h2>{data.diagnosis?.title}</h2>
-            <p>{data.diagnosis?.text}</p>
-          </section>
+        <div className={`sd-body${loading ? " is-loading" : ""}`}>
+          {data.diagnosis ? (
+            <section className={`sd-diag sd-diag--${data.diagnosis.tone || "neutral"}`}>
+              <h2>{data.diagnosis.title}</h2>
+              <p>{data.diagnosis.text}</p>
+            </section>
+          ) : null}
 
           <section className="dash-card">
             <h3 className="dash-card__title">Выручка бутика</h3>
-            {period === "day" ? (
+            {shown === "day" ? (
               <div className="sd-kpis sd-kpis--day">
                 <div>
                   <strong>{rub(cur.revenue)}</strong>
-                  <span className={toneClass(data.revenue_vs_median)}>{pct(data.revenue_vs_median)}</span>
-                  <small>к медиане тех же дней за 8 недель</small>
                 </div>
               </div>
             ) : (
               <div className="sd-kpis">
                 <div>
                   <strong>{rub(cur.revenue)}</strong>
-                  <span className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</span>
+                  {compare ? <span className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</span> : null}
                   <small>
-                    год назад
-                    <br />
-                    {rub(data.base?.revenue)}
+                    {compare ? (
+                      <>
+                        год назад
+                        <br />
+                        {rub(base.revenue)}
+                      </>
+                    ) : (
+                      "выручка"
+                    )}
                   </small>
                 </div>
                 <div>
                   <strong>{nOrDash(cur.checks)}</strong>
-                  <span className={toneClass(data.delta_pct?.checks)}>{pct(data.delta_pct?.checks)}</span>
+                  {compare ? <span className={toneClass(data.delta_pct?.checks)}>{pct(data.delta_pct?.checks)}</span> : null}
                   <small>
                     чеков
-                    <br />
-                    год назад {nOrDash(data.base?.checks)}
+                    {compare ? (
+                      <>
+                        <br />
+                        год назад {nOrDash(base.checks)}
+                      </>
+                    ) : null}
                   </small>
                 </div>
                 <div>
                   <strong>{rub(cur.avg_check)}</strong>
-                  <span className={toneClass(data.delta_pct?.avg_check)}>{pct(data.delta_pct?.avg_check)}</span>
+                  {compare ? <span className={toneClass(data.delta_pct?.avg_check)}>{pct(data.delta_pct?.avg_check)}</span> : null}
                   <small>
                     средний чек
-                    <br />
-                    год назад {rub(data.base?.avg_check)}
+                    {compare ? (
+                      <>
+                        <br />
+                        год назад {rub(base.avg_check)}
+                      </>
+                    ) : null}
                   </small>
                 </div>
               </div>
             )}
-            {data.chart?.kind !== "none" ? <RevenueChart chart={data.chart} /> : null}
+            {data.chart?.kind !== "none" ? (
+              <RevenueChart chart={data.chart} onPickDay={shown === "week" || shown === "month" ? pickDay : undefined} />
+            ) : null}
           </section>
 
           <section className="dash-card">
             <h3 className="dash-card__title">Из чего сложилась выручка</h3>
-            <ul className="sd-funnel">
-              <li className="sd-funnel__head" aria-hidden>
-                <span></span>
-                <strong></strong>
-                <em></em>
-                <small>год назад</small>
-              </li>
+            <ul className={`sd-funnel${listMod}`}>
+              {compare ? (
+                <li className="sd-funnel__head" aria-hidden>
+                  <span></span>
+                  <strong></strong>
+                  <em></em>
+                  <small>год назад</small>
+                </li>
+              ) : null}
               {(data.funnel || []).map((row) => {
                 const pending = Boolean(row.note);
                 return (
                   <li key={row.key} className={pending || row.value == null ? "is-muted" : ""}>
-                    <span>{row.label}</span>
+                    <span>
+                      {row.label}
+                      {row.hint ? <small className="sd-funnel__hint">{row.hint}</small> : null}
+                      {!compare && pending ? <small className="sd-funnel__hint">{row.note}</small> : null}
+                    </span>
                     <strong>{row.value == null ? "—" : funnelValue(row, "value")}</strong>
-                    {pending ? (
+                    {!compare ? null : pending ? (
                       <em className="sd-funnel__note">{row.note}</em>
                     ) : (
                       <>
@@ -464,20 +597,24 @@ export default function StoreDashboard() {
               <div>
                 <strong>{profit.margin_pct != null ? `${nOrDash(profit.margin_pct, 1)}%` : "—"}</strong>
                 <span>маржа</span>
-                <small>год назад {profitBase.margin_pct != null ? `${nOrDash(profitBase.margin_pct, 1)}%` : "—"}</small>
+                {compare ? (
+                  <small>год назад {profitBase.margin_pct != null ? `${nOrDash(profitBase.margin_pct, 1)}%` : "—"}</small>
+                ) : null}
               </div>
               <div>
                 <strong>{profit.markup_pct != null ? `${nOrDash(profit.markup_pct, 1)}%` : "—"}</strong>
                 <span>наценка</span>
-                <small>год назад {profitBase.markup_pct != null ? `${nOrDash(profitBase.markup_pct, 1)}%` : "—"}</small>
+                {compare ? (
+                  <small>год назад {profitBase.markup_pct != null ? `${nOrDash(profitBase.markup_pct, 1)}%` : "—"}</small>
+                ) : null}
               </div>
               <div>
                 <strong>{cur.markdown_units_pct != null ? `${nOrDash(cur.markdown_units_pct, 1)}%` : "—"}</strong>
                 <span className={toneClass(data.delta_pct?.markdown_units_pct, true)}>уценка &gt;20%</span>
                 <small>
-                  год назад {data.base?.markdown_units_pct != null ? `${nOrDash(data.base.markdown_units_pct, 1)}%` : "—"}
-                  {" · "}скидка {nOrDash(cur.avg_discount_pct, 1)}%
-                  {data.base?.avg_discount_pct != null ? `, год назад ${nOrDash(data.base.avg_discount_pct, 1)}%` : ""}
+                  {compare ? `год назад ${data.base?.markdown_units_pct != null ? `${nOrDash(base.markdown_units_pct, 1)}%` : "—"} · ` : ""}
+                  скидка {nOrDash(cur.avg_discount_pct, 1)}%
+                  {compare && base.avg_discount_pct != null ? `, год назад ${nOrDash(base.avg_discount_pct, 1)}%` : ""}
                 </small>
               </div>
             </div>
@@ -486,99 +623,133 @@ export default function StoreDashboard() {
           <section className="dash-card">
             <h3 className="dash-card__title">Клиенты A</h3>
             <div className="sd-kpis">
-              <div>
-                <strong>{nOrDash(weekly.active)}</strong>
-                <span>в ритме</span>
-                <small>новых {nOrDash(weekly.new_active)}</small>
-              </div>
-              <div>
-                <strong>{nOrDash(weekly.watch)}</strong>
-                <span>на контроле</span>
-                <small>
-                  {clients.returned_from_watch?.watch_size
-                    ? `вернулись ${nOrDash(clients.returned_from_watch?.clients)} из ${nOrDash(clients.returned_from_watch?.watch_size)}`
-                    : "после недельного среза"}
-                </small>
-              </div>
+              {past ? (
+                <>
+                  <div>
+                    <strong>{nOrDash(cur.buyers_named)}</strong>
+                    <span>клиентов</span>
+                  </div>
+                  <div>
+                    <strong>{rub(cur.revenue_a)}</strong>
+                    <span>выручка A</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <strong>{nOrDash(weekly.active)}</strong>
+                    <span>в ритме</span>
+                    <small>новых {nOrDash(weekly.new_active)}</small>
+                  </div>
+                  <div>
+                    <strong>{nOrDash(weekly.watch)}</strong>
+                    <span>на контроле</span>
+                    <small>
+                      {clients.returned_from_watch?.watch_size
+                        ? `вернулись ${nOrDash(clients.returned_from_watch?.clients)} из ${nOrDash(clients.returned_from_watch?.watch_size)}`
+                        : "после недельного среза"}
+                    </small>
+                  </div>
+                </>
+              )}
               <div>
                 <strong>{nOrDash(cur.buyers_a)}</strong>
-                <span className={toneClass(data.delta_pct?.buyers_a)}>{pct(data.delta_pct?.buyers_a)}</span>
-                <small>A купили, год назад {nOrDash(data.base?.buyers_a)}</small>
+                {compare ? <span className={toneClass(data.delta_pct?.buyers_a)}>{pct(data.delta_pct?.buyers_a)}</span> : null}
+                <small>A купили{compare ? `, год назад ${nOrDash(base.buyers_a)}` : ""}</small>
               </div>
             </div>
-            <StatusBar aStatus={weekly.a_status} />
-            <ul className="sd-abc">
-              <li className="sd-abc__head" aria-hidden>
-                <span></span>
-                <strong></strong>
-                <em></em>
-                <small>год назад</small>
-              </li>
+            {past ? null : <StatusBar aStatus={weekly.a_status} />}
+            <ul className={`sd-abc${listMod}`}>
+              {compare ? (
+                <li className="sd-abc__head" aria-hidden>
+                  <span></span>
+                  <strong></strong>
+                  <em></em>
+                  <small>год назад</small>
+                </li>
+              ) : null}
               {["A", "B", "C"].map((seg) => (
                 <li key={seg}>
                   <span>{seg}</span>
-                  <strong>{nOrDash(cur.segments?.[seg]?.share_pct, 1)}%</strong>
+                  <strong>{share(cur.segments?.[seg]?.share_pct)}</strong>
                   <em>{rub(cur.segments?.[seg]?.revenue)}</em>
-                  <small>{nOrDash(data.base?.segments?.[seg]?.share_pct, 1)}%</small>
+                  {compare ? <small>{share(base.segments?.[seg]?.share_pct)}</small> : null}
                 </li>
               ))}
             </ul>
-            <p className="field-hint">Доля именной выручки периода. Статусы A — срез последней недели.</p>
+            <p className="field-hint">
+              Доля именной выручки периода.{past ? "" : " Статусы A — срез последней недели."}
+            </p>
           </section>
 
-          <section className="dash-card">
-            <h3 className="dash-card__title">Полка</h3>
-            <div className="sd-kpis">
-              <div>
-                <strong>{rub(stock.month_start?.cost)}</strong>
-                <span>на {stock.month_start_day || "1-е"}</span>
-                <small>год назад {rub(stock.month_start_ly?.cost)}</small>
+          {past ? null : (
+            <section className="dash-card">
+              <h3 className="dash-card__title">Полка</h3>
+              <div className="sd-kpis">
+                <div>
+                  <strong>{rub(stock.month_start?.cost)}</strong>
+                  <span>на {stock.month_start_day || "1-е"}</span>
+                  <small>год назад {rub(stock.month_start_ly?.cost)}</small>
+                </div>
+                <div>
+                  <strong>{rub(stock.boutique_now?.cost)}</strong>
+                  <span>бутик сейчас</span>
+                  <small>склад Сток {rub(stock.stock_now?.cost)}</small>
+                </div>
+                <div>
+                  <strong>{nOrDash(data.collection?.on_hand_units)}</strong>
+                  <span>новая коллекция, шт</span>
+                  <small>год назад {nOrDash(data.collection?.on_hand_units_ly)}</small>
+                </div>
               </div>
-              <div>
-                <strong>{rub(stock.boutique_now?.cost)}</strong>
-                <span>бутик сейчас</span>
-                <small>склад Сток {rub(stock.stock_now?.cost)}</small>
-              </div>
-              <div>
-                <strong>{nOrDash(data.collection?.on_hand_units)}</strong>
-                <span>новая коллекция, шт</span>
-                <small>год назад {nOrDash(data.collection?.on_hand_units_ly)}</small>
-              </div>
-            </div>
-            {weekly.months_of_stock ? (
-              <p className="field-hint">Запас около {nOrDash(weekly.months_of_stock, 1)} мес продаж, по недельному срезу.</p>
-            ) : null}
-          </section>
+              {weekly.months_of_stock ? (
+                <p className="field-hint">Запас около {nOrDash(weekly.months_of_stock, 1)} мес продаж, по недельному срезу.</p>
+              ) : null}
+            </section>
+          )}
 
           <section className="dash-card">
             <h3 className="dash-card__title">Каналы</h3>
-            <ul className="sd-channels">
-              <li className="sd-channels__head" aria-hidden>
-                <span></span>
-                <strong></strong>
-                <em></em>
-                <small>год назад</small>
-              </li>
+            <ul className={`sd-channels${listMod}`}>
+              {compare ? (
+                <li className="sd-channels__head" aria-hidden>
+                  <span></span>
+                  <strong></strong>
+                  <em></em>
+                  <small>год назад</small>
+                </li>
+              ) : null}
               <li>
                 <span>Бутик</span>
                 <strong>{rub(data.channels?.boutique)}</strong>
-                <em className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</em>
-                <small>{rub(data.base?.channels?.boutique)}</small>
+                {compare ? (
+                  <>
+                    <em className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</em>
+                    <small>{rub(base.channels?.boutique)}</small>
+                  </>
+                ) : null}
               </li>
               <li>
                 <span>Отгрузки</span>
                 <strong>{rub(data.channels?.demand)}</strong>
-                <em className={toneClass(data.delta_pct?.demand_revenue)}>{pct(data.delta_pct?.demand_revenue)}</em>
-                <small>{rub(data.base?.channels?.demand)}</small>
+                {compare ? (
+                  <>
+                    <em className={toneClass(data.delta_pct?.demand_revenue)}>{pct(data.delta_pct?.demand_revenue)}</em>
+                    <small>{rub(base.channels?.demand)}</small>
+                  </>
+                ) : null}
               </li>
               <li className="is-muted">
-                <span>Аутлет</span>
+                <span>
+                  Аутлет
+                  {compare ? null : <small className="sd-funnel__hint">касса пока не работает</small>}
+                </span>
                 <strong>—</strong>
-                <em className="sd-channels__note">касса пока не работает</em>
+                {compare ? <em className="sd-channels__note">касса пока не работает</em> : null}
               </li>
             </ul>
           </section>
-        </>
+        </div>
       ) : null}
     </div>
   );

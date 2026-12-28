@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import date
 
+from app.services.store_dashboard.compute import profit_totals
 from app.services.warehouse_analytics.constants import (
     RETAILSTORE_ANTRASHA_ID,
     STORE_ANTRASHA_ID,
     STORE_STOCK_ID,
 )
-from app.services.warehouse_analytics.ms_client import MoySkladAnalyticsClient
-from app.services.weekly_insight.fetch import HTTP_TIMEOUT_SEC, MsFetcher, _moment, _nested_rows, _rub, href_id
+from app.services.weekly_insight.fetch import MsFetcher, _moment, _nested_rows, _rub, href_id
 from app.services.weekly_insight.parse import CERTIFICATE_TOP_FOLDERS
-
-log = logging.getLogger("app.store_dashboard.fetch")
 
 PLACEHOLDER_NAMES = {"отказался", "покупатель", "розничный покупатель"}
 
@@ -119,7 +116,13 @@ def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[
 
 
 def collect_demands(fetcher: MsFetcher, date_from: date, date_to: date) -> list[dict]:
-    docs = fetcher._documents("demand", date_from, date_to, "agent")
+    docs = fetcher.rows_all(
+        "/entity/demand",
+        {
+            "filter": f"moment>={_moment(date_from)};moment<={_moment(date_to, end=True)};applicable=true",
+            "order": "moment,asc",
+        },
+    )
     out = []
     for doc in docs:
         out.append(
@@ -152,52 +155,28 @@ def profit_window(fetcher: MsFetcher, date_from: date, date_to: date, store_id: 
     params = {"momentFrom": _moment(date_from), "momentTo": _moment(date_to, end=True)}
     if store_id:
         params["filter"] = f"store={fetcher.client.href('store', store_id)}"
-    rows = fetcher.rows_all("/report/profit/byproduct", params)
+    rows = fetcher.rows_all("/report/profit/byemployee", params)
     sell = sum(_rub(r.get("sellSum")) for r in rows)
     ret = sum(_rub(r.get("returnSum")) for r in rows)
     cogs = sum(_rub(r.get("sellCostSum")) - _rub(r.get("returnCostSum")) for r in rows)
-    revenue = sell - ret
-    profit = revenue - cogs
+    return profit_totals(sell - ret, cogs)
+
+
+def load_stock(fetcher: MsFetcher, today: date, previous: dict | None = None) -> dict:
+    month_start = date(today.year, today.month, 1)
+    month_start_ly = date(today.year - 1, today.month, 1)
+    previous = previous or {}
+    if previous.get("month_start_day") == month_start.isoformat():
+        fixed = {k: previous.get(k) for k in ("month_start", "month_start_ly", "month_start_day", "month_start_ly_day")}
+    else:
+        fixed = {
+            "month_start": stock_cost(fetcher, on=month_start),
+            "month_start_ly": stock_cost(fetcher, on=month_start_ly),
+            "month_start_day": month_start.isoformat(),
+            "month_start_ly_day": month_start_ly.isoformat(),
+        }
     return {
-        "revenue": round(revenue, 2),
-        "cogs": round(cogs, 2),
-        "profit": round(profit, 2),
-        "margin_pct": round(profit / revenue * 100, 1) if revenue else None,
-        "markup_pct": round(profit / cogs * 100, 1) if cogs else None,
-    }
-
-
-def load_raw(client: MoySkladAnalyticsClient, date_from: date, date_to: date) -> tuple[dict, int]:
-    fetcher = MsFetcher(client)
-    sales, returns = collect_retail(fetcher, date_from, date_to)
-    log.info("store_dashboard: sales %s returns %s", len(sales), len(returns))
-    demands = collect_demands(fetcher, date_from, date_to)
-    log.info("store_dashboard: demands %s", len(demands))
-    month_start = date(date_to.year, date_to.month, 1)
-    try:
-        month_start_ly = month_start.replace(year=month_start.year - 1)
-    except ValueError:
-        month_start_ly = month_start.replace(year=month_start.year - 1, day=28)
-    stock = {
-        "now": stock_cost(fetcher),
         "boutique_now": stock_cost(fetcher, store_id=STORE_ANTRASHA_ID),
         "stock_now": stock_cost(fetcher, store_id=STORE_STOCK_ID),
-        "month_start": stock_cost(fetcher, on=month_start),
-        "month_start_ly": stock_cost(fetcher, on=month_start_ly),
-        "month_start_day": month_start.isoformat(),
-        "month_start_ly_day": month_start_ly.isoformat(),
+        **fixed,
     }
-    return {
-        "sales": sales,
-        "returns": returns,
-        "demands": demands,
-        "stock": stock,
-        "fetcher": fetcher,
-    }, fetcher.requests
-
-
-__all__ = [
-    "HTTP_TIMEOUT_SEC",
-    "load_raw",
-    "profit_window",
-]

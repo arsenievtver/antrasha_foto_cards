@@ -1,14 +1,18 @@
-"""Сборка и хранение снимка дашборда магазина."""
+"""Сборка и хранение снимка дашборда магазина.
+
+Утром обновляется база по вчерашний день, днём перезапрашивается только сегодняшний день.
+"""
 
 from __future__ import annotations
 
 import logging
 import threading
+from collections import OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -16,19 +20,35 @@ from app.database import SessionLocal
 from app.models.store_dashboard import StoreDashboardSnapshot
 from app.models.weekly_insight_report import WeeklyInsightReport
 from app.services.a_client_active import load_active_board
-from app.services.store_dashboard.compute import build_days, build_payload, render_period
-from app.services.store_dashboard.fetch import HTTP_TIMEOUT_SEC, load_raw, profit_window
-from app.services.store_dashboard.periods import PERIODS, appg_bounds, history_from, period_bounds
+from app.services.store_dashboard.compute import (
+    build_days,
+    build_payload,
+    render_period,
+    replace_days,
+    replace_demands,
+)
+from app.services.store_dashboard.fetch import collect_demands, collect_retail, load_stock, profit_window
+from app.services.store_dashboard.periods import PERIODS, appg_bounds, history_from, is_past, period_bounds
+from app.services.store_dashboard.traffic import load_traffic
 from app.services.warehouse_analytics.constants import STORE_ANTRASHA_ID
 from app.services.warehouse_analytics.ms_client import MoySkladAnalyticsClient
+from app.services.weekly_insight.fetch import HTTP_TIMEOUT_SEC, MsFetcher
 
 log = logging.getLogger("app.store_dashboard.runner")
 
 TZ = ZoneInfo("Europe/Moscow")
 STALE_AFTER = timedelta(hours=2)
-REFRESH_AFTER = timedelta(minutes=50)
+LIVE_AFTER = timedelta(minutes=15)
+LIVE_COOLDOWN = timedelta(seconds=30)
+RETRY_AFTER = timedelta(hours=1)
+MORNING_HOUR = 8
+RECHECK_DAYS = 30
+FULL_EVERY_DAYS = 7
+PAST_PROFIT_CACHE = 200
 
 _run_lock = threading.Lock()
+_past_profit: OrderedDict[tuple[date, date], dict] = OrderedDict()
+_past_lock = threading.Lock()
 
 
 class StoreDashboardBusy(RuntimeError):
@@ -37,6 +57,14 @@ class StoreDashboardBusy(RuntimeError):
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _today() -> date:
+    return datetime.now(TZ).date()
 
 
 def latest_done(db: Session) -> StoreDashboardSnapshot | None:
@@ -67,23 +95,25 @@ def mark_stale(db: Session) -> None:
         db.commit()
 
 
+def _running(db: Session) -> bool:
+    return db.scalar(select(StoreDashboardSnapshot.id).where(StoreDashboardSnapshot.status == "running").limit(1)) is not None
+
+
 def snapshot_status(db: Session) -> dict[str, Any]:
     mark_stale(db)
-    running = db.scalars(
-        select(StoreDashboardSnapshot).where(StoreDashboardSnapshot.status == "running").limit(1)
-    ).first()
     done = latest_done(db)
+    last = latest_any(db)
     return {
-        "running": running is not None,
+        "running": _running(db),
         "ready": done is not None,
         "generated_at": done.finished_at.isoformat() if done and done.finished_at else None,
-        "error": None if done else (latest_any(db).error if latest_any(db) else None),
+        "error": last.error if last and last.status == "error" else None,
     }
 
 
 def create_snapshot(db: Session) -> StoreDashboardSnapshot:
     mark_stale(db)
-    if db.scalar(select(StoreDashboardSnapshot.id).where(StoreDashboardSnapshot.status == "running")):
+    if _running(db):
         raise StoreDashboardBusy("Снимок уже собирается")
     row = StoreDashboardSnapshot(status="running")
     db.add(row)
@@ -126,17 +156,92 @@ def _weekly_context(db: Session) -> dict:
     return weekly
 
 
-def _profits(fetcher, today: date) -> dict:
-    out = {}
+def _client(settings: Settings, timeout: float = HTTP_TIMEOUT_SEC) -> MoySkladAnalyticsClient:
+    return MoySkladAnalyticsClient(str(settings.moysklad_token).strip(), timeout=timeout)
+
+
+def _profit(fetcher: MsFetcher, start: date, end: date) -> dict:
+    return profit_window(fetcher, start, end, store_id=STORE_ANTRASHA_ID)
+
+
+def _profits(fetcher: MsFetcher, today: date, previous: dict | None = None) -> dict:
+    """Закрытая часть периодов по вчера и отдельно сегодняшний день."""
+    if previous and previous.get("day") == today.isoformat():
+        return {**previous, "today": _profit(fetcher, today, today)}
+    yesterday = today - timedelta(days=1)
+    closed: dict[str, dict | None] = {}
+    base: dict[str, dict] = {}
     for period in PERIODS:
         start, end = period_bounds(period, today)
-        out[period] = profit_window(fetcher, start, end, store_id=STORE_ANTRASHA_ID)
-        a, b = appg_bounds(start, end)
-        out[f"{period}_base"] = profit_window(fetcher, a, b, store_id=STORE_ANTRASHA_ID)
-    return out
+        closed[period] = _profit(fetcher, start, yesterday) if start <= yesterday else None
+        if period != "day":
+            base[period] = _profit(fetcher, *appg_bounds(start, end))
+    return {"day": today.isoformat(), "closed": closed, "base": base, "today": _profit(fetcher, today, today)}
 
 
-def execute_snapshot(settings: Settings, snapshot_id) -> None:
+def _traffic(settings: Settings, start: date, today: date, previous: dict[str, int] | None) -> dict[str, int] | None:
+    if not settings.omega_configured:
+        return None
+    kept = previous or {}
+    if previous is None:
+        start = history_from(today)
+    try:
+        fresh = load_traffic(settings, start, today)
+    except Exception:  # noqa: BLE001
+        log.exception("store_dashboard: счётчик Omega недоступен")
+        return kept
+    lo = start.isoformat()
+    return {**{d: v for d, v in kept.items() if d < lo}, **fresh}
+
+
+def _usable(payload: dict | None) -> bool:
+    return bool(payload and payload.get("base_day"))
+
+
+def build_morning(db: Session, settings: Settings, fetcher: MsFetcher, today: date, previous: dict | None) -> dict:
+    floor = history_from(today)
+    prev = previous if _usable(previous) else None
+    full = (
+        prev is None
+        or prev.get("history_from") != floor.isoformat()
+        or (today - date.fromisoformat(prev["full_day"])).days >= FULL_EVERY_DAYS
+    )
+    start = floor if full else min(today - timedelta(days=RECHECK_DAYS), date.fromisoformat(prev["today"]))
+    sales, returns = collect_retail(fetcher, start, today)
+    days = replace_days([] if full else prev["days"], build_days(sales, returns, []), start)
+    days = replace_demands(days, collect_demands(fetcher, floor, today))
+    payload = build_payload(
+        days,
+        today=today,
+        stock=load_stock(fetcher, today, None if full else prev.get("stock")),
+        profits=_profits(fetcher, today),
+        weekly=_weekly_context(db),
+        traffic=_traffic(settings, start, today, None if full else prev.get("traffic")),
+    )
+    payload["base_day"] = today.isoformat()
+    payload["full_day"] = today.isoformat() if full else prev["full_day"]
+    return payload
+
+
+def build_live(db: Session, settings: Settings, fetcher: MsFetcher, today: date, previous: dict) -> dict:
+    start = min(today, date.fromisoformat(previous["today"]))
+    sales, returns = collect_retail(fetcher, start, today)
+    fresh = build_days(sales, returns, collect_demands(fetcher, start, today))
+    payload = build_payload(
+        replace_days(previous["days"], fresh, start),
+        today=today,
+        stock=previous.get("stock") or {},
+        profits=_profits(fetcher, today, previous.get("profits")),
+        weekly=_weekly_context(db),
+        traffic=_traffic(settings, start - timedelta(days=1), today, previous.get("traffic")),
+    )
+    payload["history_from"] = previous["history_from"]
+    payload["base_day"] = previous["base_day"]
+    payload["full_day"] = previous["full_day"]
+    return payload
+
+
+def execute_snapshot(settings: Settings, snapshot_id, mode: str = "live") -> None:
     if not _run_lock.acquire(blocking=False):
         log.warning("store_dashboard: прогон %s пропущен — уже идёт другой", snapshot_id)
         return
@@ -149,23 +254,24 @@ def execute_snapshot(settings: Settings, snapshot_id) -> None:
         try:
             if not settings.moysklad_configured:
                 raise RuntimeError("Не задан MOYSKLAD_TOKEN")
-            today = datetime.now(TZ).date()
-            client = MoySkladAnalyticsClient(str(settings.moysklad_token).strip(), timeout=HTTP_TIMEOUT_SEC)
-            raw, _req = load_raw(client, history_from(today), today)
-            fetcher = raw.pop("fetcher")
-            days = build_days(raw["sales"], raw["returns"], raw["demands"])
-            profits = _profits(fetcher, today)
-            payload = build_payload(
-                days,
-                today=today,
-                stock=raw["stock"],
-                profits=profits,
-                weekly=_weekly_context(db),
-            )
+            today = _today()
+            prev_row = latest_done(db)
+            previous = prev_row.payload if prev_row else None
+            client = _client(settings)
+            fetcher = MsFetcher(client)
+            if mode == "morning" or not _usable(previous):
+                mode = "morning"
+                payload = build_morning(db, settings, fetcher, today, previous)
+                with _past_lock:
+                    _past_profit.clear()
+            else:
+                payload = build_live(db, settings, fetcher, today, previous)
             row.payload = payload
             row.ms_requests = fetcher.requests
             row.status = "done"
-            log.info("store_dashboard: снимок готов, запросов МойСклад %s", fetcher.requests)
+            row.finished_at = _now()
+            db.execute(delete(StoreDashboardSnapshot).where(StoreDashboardSnapshot.id != row.id))
+            log.info("store_dashboard: %s готов, запросов МойСклад %s", mode, fetcher.requests)
         except Exception as e:  # noqa: BLE001
             log.exception("store_dashboard: снимок упал")
             db.rollback()
@@ -174,7 +280,12 @@ def execute_snapshot(settings: Settings, snapshot_id) -> None:
                 return
             row.status = "error"
             row.error = str(e)[:2000]
-        row.finished_at = _now()
+            row.finished_at = _now()
+            db.execute(
+                delete(StoreDashboardSnapshot).where(
+                    StoreDashboardSnapshot.status == "error", StoreDashboardSnapshot.id != row.id
+                )
+            )
         db.commit()
     finally:
         if client is not None:
@@ -183,17 +294,59 @@ def execute_snapshot(settings: Settings, snapshot_id) -> None:
         _run_lock.release()
 
 
-def needs_refresh(db: Session) -> bool:
+def refresh_mode(db: Session, *, force: bool = False) -> str | None:
+    """Что запускать при открытии экрана или по жесту обновления."""
     done = latest_done(db)
-    if done is None or done.finished_at is None:
+    last = latest_any(db)
+    if not force and last and last.status == "error" and last.finished_at:
+        if _now() - _aware(last.finished_at) < LIVE_AFTER:
+            return None
+    if done is None or done.finished_at is None or not _usable(done.payload):
+        return "morning"
+    age = _now() - _aware(done.finished_at)
+    if age < (LIVE_COOLDOWN if force else LIVE_AFTER):
+        return None
+    return "live"
+
+
+def morning_due(db: Session) -> bool:
+    now = datetime.now(TZ)
+    last = latest_any(db)
+    if last and last.status == "error" and last.finished_at and _now() - _aware(last.finished_at) < RETRY_AFTER:
+        return False
+    done = latest_done(db)
+    if done is None or not _usable(done.payload):
         return True
-    finished = done.finished_at
-    if finished.tzinfo is None:
-        finished = finished.replace(tzinfo=timezone.utc)
-    return _now() - finished > REFRESH_AFTER
+    return now.hour >= MORNING_HOUR and done.payload["base_day"] != now.date().isoformat()
 
 
-def dashboard_response(db: Session, period: str) -> dict[str, Any]:
+def _cached_profit(settings: Settings, spans: list[tuple[date, date]]) -> list[dict | None]:
+    if not settings.moysklad_configured:
+        return [None] * len(spans)
+    out: list[dict | None] = []
+    client: MoySkladAnalyticsClient | None = None
+    try:
+        for span in spans:
+            with _past_lock:
+                hit = _past_profit.get(span)
+            if hit is None:
+                client = client or _client(settings, timeout=20)
+                hit = _profit(MsFetcher(client), *span)
+                with _past_lock:
+                    _past_profit[span] = hit
+                    while len(_past_profit) > PAST_PROFIT_CACHE:
+                        _past_profit.popitem(last=False)
+            out.append(hit)
+        return out
+    except Exception:  # noqa: BLE001
+        log.exception("store_dashboard: не удалось получить прибыль за прошлый период")
+        return [None] * len(spans)
+    finally:
+        if client is not None:
+            client.close()
+
+
+def dashboard_response(db: Session, settings: Settings, period: str, on: date | None = None) -> dict[str, Any]:
     status = snapshot_status(db)
     done = latest_done(db)
     body: dict[str, Any] = {
@@ -203,9 +356,21 @@ def dashboard_response(db: Session, period: str) -> dict[str, Any]:
         "period": period,
     }
     if done and done.payload:
-        today = datetime.now(TZ).date()
-        body["data"] = render_period(done.payload, period, today)
-        body["status"] = "running" if status["running"] else "ready"
+        payload = done.payload
+        today = _today()
+        floor = date.fromisoformat(payload.get("history_from") or history_from(today).isoformat())
+        if on is not None:
+            on = max(floor, min(on, today))
+        past_profit: tuple[dict | None, dict | None] = (None, None)
+        if is_past(period, today, on):
+            start, end = period_bounds(period, today, on)
+            base = appg_bounds(start, end)
+            if period != "day" and base[0] >= floor:
+                cur_p, base_p = _cached_profit(settings, [(start, end), base])
+                past_profit = (cur_p, base_p)
+            else:
+                past_profit = (_cached_profit(settings, [(start, end)])[0], None)
+        body["data"] = render_period(payload, period, today, on, past_profit)
     return body
 
 
@@ -215,9 +380,7 @@ def run_refresh_if_due(settings: Settings) -> None:
     db = SessionLocal()
     try:
         mark_stale(db)
-        if db.scalar(select(StoreDashboardSnapshot.id).where(StoreDashboardSnapshot.status == "running")):
-            return
-        if not needs_refresh(db):
+        if _running(db) or not morning_due(db):
             return
         row = create_snapshot(db)
         snapshot_id = row.id
@@ -225,4 +388,4 @@ def run_refresh_if_due(settings: Settings) -> None:
         return
     finally:
         db.close()
-    execute_snapshot(settings, snapshot_id)
+    execute_snapshot(settings, snapshot_id, "morning")

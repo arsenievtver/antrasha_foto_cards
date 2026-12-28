@@ -145,7 +145,7 @@ async def lifespan(_app: FastAPI):
         log.info("Недельный отчёт МойСклад: по понедельникам с %s:00 МСК", settings.weekly_insight_hour)
     if settings.moysklad_configured:
         tasks.append(asyncio.create_task(_store_dashboard_loop()))
-        log.info("Дашборд магазина: снимок МойСклад примерно раз в час")
+        log.info("Дашборд магазина: утренняя база МойСклад раз в сутки")
     if settings.gift_expiry_sms_enabled:
         tasks.append(asyncio.create_task(_gift_expiry_sms_loop()))
         log.info("SMS о сроке сертификата: за неделю, 10:00–18:00 МСК")

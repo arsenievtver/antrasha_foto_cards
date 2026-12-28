@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import calendar
 from datetime import date, timedelta
 
 from app.services.weekly_insight.compute import season_bounds
 
 PERIODS = ("day", "week", "month", "season", "year")
-HISTORY_DAYS = 800
-CARD_DISCOUNT_MAX = 20
+BROWSABLE = ("day", "week", "month")
+HISTORY_YEARS = 3
 WEEKDAYS_RU = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 MONTHS_RU = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 
@@ -24,78 +25,56 @@ def week_monday(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
-def period_bounds(period: str, today: date) -> tuple[date, date]:
+def month_end(d: date) -> date:
+    return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
+
+
+def period_bounds(period: str, today: date, on: date | None = None) -> tuple[date, date]:
+    """Текущий период или период, в который попадает дата on."""
+    if period not in PERIODS:
+        raise ValueError(f"Неизвестный период: {period}")
+    anchor = min(on, today) if on and period in BROWSABLE else today
     if period == "day":
-        return today, today
+        return anchor, anchor
     if period == "week":
-        return week_monday(today), today
+        start = week_monday(anchor)
+        return start, min(start + timedelta(days=6), today)
     if period == "month":
-        return date(today.year, today.month, 1), today
+        return date(anchor.year, anchor.month, 1), min(month_end(anchor), today)
     if period == "season":
         start, _code = season_bounds(today)
         return start, today
-    if period == "year":
-        return date(today.year, 1, 1), today
-    raise ValueError(f"Неизвестный период: {period}")
+    return date(today.year, 1, 1), today
+
+
+def is_past(period: str, today: date, on: date | None) -> bool:
+    return period_bounds(period, today, on)[0] < period_bounds(period, today)[0]
 
 
 def appg_bounds(start: date, end: date) -> tuple[date, date]:
-    return year_back(start), year_back(end)
+    a, b = year_back(start), year_back(end)
+    if start.day == 1 and end == month_end(start):
+        b = month_end(a)
+    return a, b
 
 
-def same_span_weeks_back(start: date, end: date, weeks: int) -> list[tuple[date, date]]:
-    delta = timedelta(days=7 * weeks)
-    return [(start - delta, end - delta)]
-
-
-def baseline_spans(period: str, start: date, end: date) -> list[tuple[date, date]]:
-    """День и неделя — те же отрезки 8 прошлых недель. Остальное — те же даты год назад."""
-    if period in ("day", "week"):
-        return [(start - timedelta(days=7 * k), end - timedelta(days=7 * k)) for k in range(1, 9)]
-    return [appg_bounds(start, end)]
-
-
-def chart_points(period: str, today: date) -> list[tuple[str, date, date]]:
+def chart_points(period: str, start: date, end: date) -> list[tuple[str, date, date]]:
     """Точки графика: подпись и границы. Вид зависит от периода, как у Whoop."""
     if period == "day":
-        out = []
-        for i in range(6, -1, -1):
-            d = today - timedelta(days=i)
-            out.append((WEEKDAYS_RU[d.weekday()], d, d))
-        return out
-    if period == "week":
-        out = []
-        d = week_monday(today)
-        while d <= today:
-            out.append((WEEKDAYS_RU[d.weekday()], d, d))
-            d += timedelta(days=1)
-        return out
-    if period == "month":
-        start = date(today.year, today.month, 1)
-        out = []
-        d = start
-        while d <= today:
-            out.append((str(d.day), d, d))
-            d += timedelta(days=1)
-        return out
-    if period == "season":
-        start, _code = season_bounds(today)
-        out = []
-        d = start
-        while d <= today:
-            label = MONTHS_RU[d.month - 1] if d.day == 1 or d == start else ""
-            out.append((label, d, d))
-            d += timedelta(days=1)
-        return out
-    start = date(today.year, 1, 1)
+        return []
     out = []
     d = start
-    while d <= today:
-        label = MONTHS_RU[d.month - 1] if d.day == 1 else ""
+    while d <= end:
+        if period == "week":
+            label = WEEKDAYS_RU[d.weekday()]
+        elif period == "month":
+            label = str(d.day)
+        else:
+            label = MONTHS_RU[d.month - 1] if d.day == 1 or d == start else ""
         out.append((label, d, d))
         d += timedelta(days=1)
     return out
 
 
 def history_from(today: date) -> date:
-    return today - timedelta(days=HISTORY_DAYS)
+    return date(today.year - HISTORY_YEARS, 1, 1)
