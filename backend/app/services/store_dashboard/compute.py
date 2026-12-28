@@ -61,6 +61,7 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
                 "buyers": {},
                 "demand_sum": 0.0,
                 "demand_count": 0,
+                "check_hours": [0] * 24,
             },
         )
 
@@ -74,6 +75,9 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
         r["check_sums"].append(s["sum"])
         if s.get("agent_id"):
             r["buyers"][s["agent_id"]] = r["buyers"].get(s["agent_id"], 0) + s["sum"]
+        hour = s.get("hour")
+        if s.get("retail") and isinstance(hour, int) and 0 <= hour <= 23:
+            r["check_hours"][hour] += 1
     for ret in returns:
         r = row(ret["day"])
         r["returns"] += ret["sum"]
@@ -293,6 +297,8 @@ def build_payload(
     profits: dict,
     weekly: dict | None,
     traffic: dict[str, int] | None = None,
+    counter: dict[str, dict] | None = None,
+    traffic_hours: dict[str, list[int]] | None = None,
 ) -> dict:
     segments = abc_segments(days, today)
     a_ids = [cid for cid, seg in segments.items() if seg == "A"]
@@ -306,6 +312,8 @@ def build_payload(
         "profits": profits,
         "weekly": weekly or {},
         "traffic": traffic,
+        "counter": counter,
+        "traffic_hours": traffic_hours,
         "abc_now": {
             s: sum(1 for v in segments.values() if v == s) for s in ("A", "B", "C")
         },
@@ -403,26 +411,74 @@ def _month_overlays(
     return overlays
 
 
+def _empty_chart() -> dict:
+    return {
+        "kind": "none",
+        "labels": [],
+        "sublabels": [],
+        "ticks": [],
+        "current": [],
+        "today_index": None,
+        "average": None,
+        "overlays": [],
+        "y_max": 0,
+        "y_ticks": [],
+        "show_values": False,
+        "clip": False,
+        "peaks": [],
+        "note": "",
+        "caption": "",
+        "base_name": "",
+    }
+
+
+def _hour_chart(payload: dict, day: date) -> dict:
+    """Вошедшие и чеки кассы по часам одного дня."""
+    key = day.isoformat()
+    visitors = (payload.get("traffic_hours") or {}).get(key)
+    checks = [0] * 24
+    for row in payload.get("days") or []:
+        if row.get("day") == key and row.get("check_hours"):
+            checks = list(row["check_hours"])
+            break
+    if visitors is None and not any(checks):
+        return _empty_chart()
+    visitors = list(visitors or [0] * 24)
+    active = [i for i in range(24) if visitors[i] or checks[i]]
+    if not active:
+        return _empty_chart()
+    lo = max(0, active[0] - 1)
+    hi = min(23, active[-1] + 1)
+    hours = list(range(lo, hi + 1))
+    current = [visitors[i] for i in hours]
+    hour_checks = [checks[i] for i in hours]
+    peak = max([1, *current, *hour_checks])
+    y_max = _nice_max(peak * 1.15)
+    return {
+        "kind": "hours",
+        "labels": [str(h) for h in hours],
+        "days": [],
+        "sublabels": [""] * len(hours),
+        "ticks": [h % 2 == 0 or h == hours[0] or h == hours[-1] for h in hours],
+        "current": current,
+        "checks": hour_checks,
+        "today_index": None,
+        "average": None,
+        "overlays": [],
+        "y_max": _r(y_max),
+        "y_ticks": [_r(y_max * q) for q in (0, 0.5, 1)],
+        "show_values": True,
+        "clip": False,
+        "peaks": [],
+        "note": "",
+        "caption": "Столбик — вошедшие. Число — чеки кассы.",
+        "base_name": "",
+    }
+
+
 def _chart(payload: dict, period: str, today: date, start: date, end: date) -> dict:
     if period == "day":
-        return {
-            "kind": "none",
-            "labels": [],
-            "sublabels": [],
-            "ticks": [],
-            "current": [],
-            "today_index": None,
-            "average": None,
-            "overlays": [],
-            "y_max": 0,
-            "y_ticks": [],
-            "show_values": False,
-            "clip": False,
-            "peaks": [],
-            "note": "",
-            "caption": "",
-            "base_name": "",
-        }
+        return _hour_chart(payload, start)
     revenue = _revenue_index(payload["days"])
     points = chart_points(period, start, end)
     labels = []
@@ -544,6 +600,84 @@ def _traffic_rows(
     ]
 
 
+def _profile_span(counter: dict[str, dict], traffic: dict[str, int], start: date, end: date) -> dict:
+    lo, hi = start.isoformat(), end.isoformat()
+    men_w = women_w = stay_w = 0.0
+    gender_n = stay_n = 0
+    for day, visitors in traffic.items():
+        if not (lo <= day <= hi) or visitors <= 0:
+            continue
+        row = counter.get(day) or {}
+        if "men" in row and "women" in row:
+            men_w += row["men"] * visitors
+            women_w += row["women"] * visitors
+            gender_n += visitors
+        if "stay" in row:
+            stay_w += row["stay"] * visitors
+            stay_n += visitors
+    return {
+        "men": round(men_w / gender_n, 1) if gender_n else None,
+        "women": round(women_w / gender_n, 1) if gender_n else None,
+        "stay": round(stay_w / stay_n / 60) if stay_n else None,
+    }
+
+
+def _covered_boutique(days: list[dict], traffic: dict[str, int], start: date, end: date) -> float:
+    lo, hi = start.isoformat(), end.isoformat()
+    covered = {d for d in traffic if lo <= d <= hi}
+    total = 0.0
+    for row in days:
+        if row["day"] in covered:
+            total += row["sales"] - row["returns"] - row["demand_sum"]
+    return total
+
+
+def _counter_rows(
+    traffic: dict[str, int] | None,
+    counter: dict[str, dict] | None,
+    days: list[dict],
+    start: date,
+    end: date,
+    compare: bool,
+) -> list[dict]:
+    if not traffic:
+        return []
+    span = _traffic_span(traffic, days, start, end)
+    if span is None:
+        return []
+    profile = _profile_span(counter or {}, traffic, start, end)
+    visitors = span["visitors"]
+    per = _r(_covered_boutique(days, traffic, start, end) / visitors) if visitors else None
+    first = _d(min(traffic))
+    partial = first > start
+    ya, yb = appg_bounds(start, end)
+    base_ok = compare and first <= ya and not partial
+    base_profile = _profile_span(counter or {}, traffic, ya, yb) if base_ok else {}
+    base_span = _traffic_span(traffic, days, ya, yb) if base_ok else None
+    base_per = None
+    if base_span and base_span["visitors"]:
+        base_per = _r(_covered_boutique(days, traffic, ya, yb) / base_span["visitors"])
+
+    def item(key: str, label: str, value, base) -> dict:
+        return {
+            "key": key,
+            "label": label,
+            "value": value,
+            "base": base,
+            "delta_pct": _change(value, base),
+        }
+
+    rows = []
+    if profile["men"] is not None:
+        rows.append(item("men", "Мужчины", profile["men"], base_profile.get("men")))
+        rows.append(item("women", "Женщины", profile["women"], base_profile.get("women")))
+    if profile["stay"] is not None:
+        rows.append(item("stay", "Время в бутике", profile["stay"], base_profile.get("stay")))
+    if per is not None:
+        rows.append(item("per_visitor", "С посетителя", per, base_per))
+    return rows
+
+
 def current_profit(profits: dict, period: str) -> tuple[dict | None, dict | None]:
     closed = (profits.get("closed") or {}).get(period)
     base = (profits.get("base") or {}).get(period)
@@ -588,6 +722,7 @@ def render_period(
     traffic = payload.get("traffic")
     funnel = [
         *_traffic_rows(traffic, days, start, end, compare),
+        *_counter_rows(traffic, payload.get("counter"), days, start, end, compare),
         row("checks", "Чеки"),
         row("units_per_check", "Вещей в чеке"),
         row("avg_item", "Цена вещи"),

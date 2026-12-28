@@ -18,7 +18,7 @@ from app.services.store_dashboard.compute import (
     replace_days,
 )
 from app.services.store_dashboard.periods import appg_bounds, chart_points, history_from, is_past, period_bounds
-from app.services.store_dashboard.traffic import parse_traffic
+from app.services.store_dashboard.traffic import parse_hours, parse_profile, parse_traffic
 
 
 def _sale(day: str, check: str, total: float, agent: str | None = "a1", units: float = 1, discount: float = 10) -> dict:
@@ -162,6 +162,43 @@ class ComputeTests(unittest.TestCase):
         ]}]
         self.assertEqual(parse_traffic(body), {"2026-12-25": 7, "2026-12-26": 0})
 
+    def test_profile_and_hours(self):
+        body = [{"statistics": [
+            {"date": "2026-12-27", "ai": {"menPercent": 62, "womenPercent": 38, "menAndWomenAverageStayTime": 1260}},
+            {"date": "2026-12-28", "ai": {"menPercent": -1, "womenPercent": -1, "menAndWomenAverageStayTime": -1}},
+        ]}]
+        self.assertEqual(parse_profile(body), {"2026-12-27": {"men": 62.0, "women": 38.0, "stay": 1260.0}})
+        hours = parse_hours([{"statistics": [
+            {"date": "2026-12-27 11:00", "pc": {"input": 5}},
+            {"date": "2026-12-27 12:00", "pc": {"input": -1}},
+        ]}])
+        self.assertEqual(hours["2026-12-27"][11], 5)
+        self.assertEqual(hours["2026-12-27"][12], 0)
+
+    def test_day_chart_and_visitor_revenue(self):
+        sale = _sale("2026-12-27", "c", 12000)
+        sale["retail"] = True
+        sale["hour"] = 13
+        days = build_days([sale], [], [])
+        traffic = {"2026-12-27": 4}
+        payload = build_payload(
+            days,
+            today=date(2026, 12, 27),
+            stock={},
+            profits={},
+            weekly={},
+            traffic=traffic,
+            counter={"2026-12-27": {"men": 50, "women": 50, "stay": 1200}},
+            traffic_hours={"2026-12-27": [0] * 11 + [2, 0, 2] + [0] * 10},
+        )
+        view = render_period(payload, "day", date(2026, 12, 27))
+        rows = {r["key"]: r for r in view["funnel"]}
+        self.assertEqual(view["chart"]["kind"], "hours")
+        self.assertEqual(rows["men"]["value"], 50)
+        self.assertEqual(rows["stay"]["value"], 20)
+        self.assertEqual(rows["per_visitor"]["value"], 3000)
+        self.assertEqual(sum(view["chart"]["checks"]), 1)
+
     def test_conversion_uses_only_counted_days(self):
         sales = [_sale(f"2026-12-{d:02d}", f"c{d}", 20000) for d in range(1, 21)]
         days = build_days(sales, [], [])
@@ -234,7 +271,7 @@ class RunnerTests(unittest.TestCase):
             "profit_window": profit,
             "load_stock": lambda *_a: {},
             "_weekly_context": lambda _db: {},
-            "_traffic": lambda *_a: None,
+            "_counter": lambda *_a: {"traffic": None, "counter": None, "hours": None},
         }.items():
             patcher = patch.object(runner, name, fn)
             patcher.start()

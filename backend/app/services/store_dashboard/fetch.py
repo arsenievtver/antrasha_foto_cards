@@ -86,9 +86,12 @@ def _sale_doc(doc: dict) -> dict | None:
     lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
     if not lines:
         return None
+    moment = str(doc.get("moment") or "")
+    hour = int(moment[11:13]) if len(moment) >= 13 and moment[11:13].isdigit() else None
     return {
         "id": doc.get("id"),
-        "day": str(doc.get("moment") or "")[:10],
+        "day": moment[:10],
+        "hour": hour,
         "agent_id": aid if _named(aid, name) else None,
         "sum": round(sum(l["sum"] for l in lines), 2),
         "listed": round(sum(l["qty"] * l["list_price"] for l in lines), 2),
@@ -98,7 +101,11 @@ def _sale_doc(doc: dict) -> dict | None:
 
 
 def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[list[dict], list[dict]]:
-    sales = [s for doc in _retail_docs(fetcher, "retaildemand", date_from, date_to) if (s := _sale_doc(doc))]
+    sales = []
+    for doc in _retail_docs(fetcher, "retaildemand", date_from, date_to):
+        if sale := _sale_doc(doc):
+            sale["retail"] = True
+            sales.append(sale)
     returns = []
     for doc in _retail_docs(fetcher, "retailsalesreturn", date_from, date_to):
         lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]

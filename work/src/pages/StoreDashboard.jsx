@@ -34,7 +34,9 @@ function share(value) {
 function funnelValue(row, field) {
   const value = row[field];
   if (row.key === "avg_item" || row.key === "avg_check" || row.key === "median_check") return rub(value);
-  if (row.key === "conversion") return `${nOrDash(value, 1)}%`;
+  if (row.key === "conversion" || row.key === "men" || row.key === "women") return `${nOrDash(value, 1)}%`;
+  if (row.key === "stay") return `${nOrDash(value)} мин`;
+  if (row.key === "per_visitor") return rub(value);
   return nOrDash(value, row.key === "units_per_check" ? 2 : 0);
 }
 
@@ -326,6 +328,55 @@ function RevenueChart({ chart, onPickDay }) {
   );
 }
 
+function HourChart({ chart }) {
+  const labels = chart?.labels || [];
+  const current = chart?.current || [];
+  const checks = chart?.checks || [];
+  const max = Math.max(1, num(chart?.y_max) || Math.max(1, ...current));
+  if (!labels.length) return null;
+  return (
+    <div className="sd-chart sd-chart--hours" aria-label="Трафик и чеки по часам">
+      {chart.caption ? <p className="sd-chart__caption">{chart.caption}</p> : null}
+      <div className="sd-chart__frame">
+        <div className="sd-chart__y" aria-hidden>
+          {[...(chart.y_ticks || [])].reverse().map((tick) => (
+            <span key={String(tick)}>{nOrDash(tick)}</span>
+          ))}
+        </div>
+        <div className="sd-chart__main">
+          <div className="sd-chart__plot">
+            <div className="sd-chart__canvas">
+              {(chart.y_ticks || []).map((tick) => (
+                <i key={`g-${tick}`} className="sd-chart__grid" style={{ bottom: `${(num(tick) / max) * 100}%` }} />
+              ))}
+              <div className="sd-chart__cols is-labeled">
+                {labels.map((label, i) => {
+                  const visitors = num(current[i]);
+                  const h = Math.max(visitors ? 2 : 0, Math.min(100, Math.round((visitors / max) * 100)));
+                  return (
+                    <div key={`${label}-${i}`} className="sd-chart__col">
+                      <div className="sd-chart__stack" style={{ height: `${h}%` }}>
+                        {checks[i] ? <span className="sd-chart__val">{checks[i]}</span> : null}
+                        <div className="sd-chart__bar sd-chart__bar--cur" />
+                      </div>
+                      {!visitors && checks[i] ? <span className="sd-chart__check">{checks[i]}</span> : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+          <div className="sd-chart__x">
+            {labels.map((label, i) => (
+              <span key={`x-${i}`}>{chart.ticks?.[i] ? label : null}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function StatusBar({ aStatus }) {
   const order = [
     ["в ритме", "sd-seg--ok"],
@@ -559,7 +610,9 @@ export default function StoreDashboard() {
                 </div>
               </div>
             )}
-            {data.chart?.kind !== "none" ? (
+            {data.chart?.kind === "hours" ? (
+              <HourChart chart={data.chart} />
+            ) : data.chart?.kind !== "none" ? (
               <RevenueChart chart={data.chart} onPickDay={shown === "week" || shown === "month" ? pickDay : undefined} />
             ) : null}
           </section>

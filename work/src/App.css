@@ -2809,6 +2809,21 @@ button.switch-toggle:disabled {
   background: #3aa0ef;
 }
 
+.sd-chart--hours .sd-chart__bar {
+  width: 62%;
+}
+
+.sd-chart--hours .sd-chart__val {
+  color: var(--text);
+}
+
+.sd-chart__check {
+  margin-top: 0.15rem;
+  font-size: 0.62rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
 .sd-chart__col.is-today .sd-chart__bar--cur {
   background: #8ec8f6;
 }

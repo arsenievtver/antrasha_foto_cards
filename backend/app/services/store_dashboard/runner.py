@@ -34,7 +34,7 @@ from app.services.store_dashboard.fetch import (
     profit_window,
 )
 from app.services.store_dashboard.periods import PERIODS, appg_bounds, history_from, is_past, period_bounds
-from app.services.store_dashboard.traffic import load_traffic
+from app.services.store_dashboard.traffic import load_hours, load_profile, load_traffic
 from app.services.warehouse_analytics.constants import STORE_ANTRASHA_ID
 from app.services.warehouse_analytics.ms_client import MoySkladAnalyticsClient
 from app.services.weekly_insight.fetch import HTTP_TIMEOUT_SEC, MsFetcher
@@ -50,7 +50,7 @@ MORNING_HOUR = 8
 RECHECK_DAYS = 30
 FULL_EVERY_DAYS = 7
 PAST_PROFIT_CACHE = 200
-PAYLOAD_VERSION = 2
+PAYLOAD_VERSION = 3
 
 _run_lock = threading.Lock()
 _past_profit: OrderedDict[tuple[date, date], dict] = OrderedDict()
@@ -191,19 +191,44 @@ def _profits(fetcher: MsFetcher, today: date, previous: dict | None = None) -> d
     return {"day": today.isoformat(), "closed": closed, "base": base, "today": _profit(fetcher, today, today)}
 
 
-def _traffic(settings: Settings, start: date, today: date, previous: dict[str, int] | None) -> dict[str, int] | None:
+def _merge_days(previous: dict | None, fresh: dict, start: date) -> dict:
+    lo = start.isoformat()
+    return {**{d: v for d, v in (previous or {}).items() if d < lo}, **fresh}
+
+
+def _counter(settings: Settings, start: date, today: date, previous: dict | None) -> dict:
+    """Дневной трафик, пол, время в бутике и почасовые входы."""
+    empty = {"traffic": None, "counter": None, "hours": None}
     if not settings.omega_configured:
-        return None
-    kept = previous or {}
-    if previous is None:
+        return empty
+    prev = previous or {}
+    if previous is None or not _usable(previous):
         start = history_from(today)
+    kept_traffic = prev.get("traffic")
     try:
-        fresh = load_traffic(settings, start, today)
+        traffic = load_traffic(settings, start, today)
+        profile = load_profile(settings, start, today)
+        hour_start = start
+        if traffic:
+            hour_start = max(start, date.fromisoformat(min(traffic)))
+        hours = load_hours(settings, hour_start, today) if hour_start <= today else {}
     except Exception:  # noqa: BLE001
         log.exception("store_dashboard: счётчик Omega недоступен")
-        return kept
-    lo = start.isoformat()
-    return {**{d: v for d, v in kept.items() if d < lo}, **fresh}
+        return {
+            "traffic": kept_traffic,
+            "counter": prev.get("counter"),
+            "hours": prev.get("traffic_hours"),
+        }
+    return {
+        "traffic": _merge_days(kept_traffic, traffic, start),
+        "counter": _merge_days(prev.get("counter"), profile, start),
+        "hours": _merge_days(prev.get("traffic_hours"), hours, start),
+    }
+
+
+def _counter_kwargs(settings: Settings, start: date, today: date, previous: dict | None) -> dict:
+    data = _counter(settings, start, today, previous)
+    return {"traffic": data["traffic"], "counter": data["counter"], "traffic_hours": data["hours"]}
 
 
 def _usable(payload: dict | None) -> bool:
@@ -236,7 +261,7 @@ def build_morning(db: Session, settings: Settings, fetcher: MsFetcher, today: da
         stock=load_stock(fetcher, today, None if full else prev.get("stock")),
         profits=_profits(fetcher, today),
         weekly=_weekly_context(db),
-        traffic=_traffic(settings, start, today, None if full else prev.get("traffic")),
+        **_counter_kwargs(settings, start, today, None if full else prev),
     )
     payload["version"] = PAYLOAD_VERSION
     payload["base_day"] = today.isoformat()
@@ -252,7 +277,7 @@ def build_live(db: Session, settings: Settings, fetcher: MsFetcher, today: date,
         stock=previous.get("stock") or {},
         profits=_profits(fetcher, today, previous.get("profits")),
         weekly=_weekly_context(db),
-        traffic=_traffic(settings, start - timedelta(days=1), today, previous.get("traffic")),
+        **_counter_kwargs(settings, start - timedelta(days=1), today, previous),
     )
     payload["version"] = PAYLOAD_VERSION
     payload["history_from"] = previous["history_from"]
