@@ -80,6 +80,12 @@ function axisRub(value) {
   return `${Math.round(n)}`;
 }
 
+function axisPlain(value, yMax) {
+  const n = num(value);
+  if (Math.abs(num(yMax)) >= 1000) return Math.round(n / 1000).toLocaleString("ru-RU");
+  return `${Math.round(n)}`;
+}
+
 function barValue(value) {
   const n = num(value);
   if (!n) return "0";
@@ -219,21 +225,25 @@ function RevenueChart({ chart, onPickDay }) {
   const overlays = chart?.overlays || [];
   const asLine = kind === "overlay";
   const compactOverlays = overlays.length > 6;
+  const plainAxis = kind === "labeled" || kind === "line";
+  const traffic = chart?.traffic || [];
+  const trafficMax = Math.max(1, num(chart?.traffic_y_max) || 1);
+  const hasTraffic = traffic.some((value) => value != null);
   return (
-    <div className={`sd-chart sd-chart--${kind}${compactOverlays ? " sd-chart--year" : ""}`} aria-label="Выручка">
+    <div className={`sd-chart sd-chart--${kind}${compactOverlays ? " sd-chart--year" : ""}${hasTraffic ? " sd-chart--dual" : ""}`} aria-label="Выручка">
       {chart.caption ? <p className="sd-chart__caption">{chart.caption}</p> : null}
       <div className="sd-chart__frame">
         <div className="sd-chart__y" aria-hidden>
-          {[...(chart.y_ticks || [])].reverse().map((tick) => (
-            <span key={String(tick)}>{axisRub(tick)}</span>
+          {[...(chart.y_ticks || [])].reverse().map((tick, i) => (
+            <span key={`y-${i}`}>{plainAxis ? axisPlain(tick, chart.y_max) : axisRub(tick)}</span>
           ))}
         </div>
         <div className="sd-chart__main">
           <div className="sd-chart__plot">
             <div className="sd-chart__canvas">
-            {(chart.y_ticks || []).map((tick) => (
+            {(chart.y_ticks || []).map((tick, i) => (
               <i
-                key={`g-${tick}`}
+                key={`g-${i}`}
                 className="sd-chart__grid"
                 style={{ bottom: `${(num(tick) / max) * 100}%` }}
               />
@@ -248,6 +258,28 @@ function RevenueChart({ chart, onPickDay }) {
                 <polyline points={seriesPoints(current, max)} />
               </svg>
             ) : null}
+            {hasTraffic ? (
+              <svg className="sd-chart__line sd-chart__line--traffic" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+                {chartSegments(traffic, trafficMax).map((points) => {
+                  const d = smoothPath(points);
+                  return d ? <path key={d} d={d} /> : null;
+                })}
+              </svg>
+            ) : null}
+            {hasTraffic
+              ? traffic.map((value, i) =>
+                  value == null || traffic.filter((item) => item != null).length > 1 ? null : (
+                    <i
+                      key={`tv-${i}`}
+                      className="sd-chart__dot sd-chart__dot--overlay"
+                      style={{
+                        left: `${((i + 0.5) / traffic.length) * 100}%`,
+                        bottom: `${Math.min(100, Math.max(0, (num(value) / trafficMax) * 100))}%`,
+                      }}
+                    />
+                  ),
+                )
+              : null}
             {overlays.map((ov) => {
               const left = (ov.from / labels.length) * 100;
               const width = ((ov.to - ov.from + 1) / labels.length) * 100;
@@ -306,6 +338,13 @@ function RevenueChart({ chart, onPickDay }) {
             ))}
           </div>
         </div>
+        {hasTraffic ? (
+          <div className="sd-chart__y sd-chart__y--traffic" aria-hidden>
+            {[...(chart.traffic_y_ticks || [])].reverse().map((tick, i) => (
+              <span key={`t-${i}`}>{nOrDash(tick)}</span>
+            ))}
+          </div>
+        ) : null}
       </div>
       {(chart.peaks || []).length ? (
         <p className="sd-chart__note">
@@ -399,15 +438,15 @@ function TrafficChart({ chart }) {
       {chart.caption ? <p className="sd-chart__caption">{chart.caption}</p> : null}
       <div className="sd-chart__frame">
         <div className="sd-chart__y" aria-hidden>
-          {[...(chart.y_ticks || [])].reverse().map((tick) => (
-            <span key={String(tick)}>{nOrDash(tick)}</span>
+          {[...(chart.y_ticks || [])].reverse().map((tick, i) => (
+            <span key={`ty-${i}`}>{nOrDash(tick)}</span>
           ))}
         </div>
         <div className="sd-chart__main">
           <div className="sd-chart__plot">
             <div className="sd-chart__canvas">
-              {(chart.y_ticks || []).map((tick) => (
-                <i key={`g-${tick}`} className="sd-chart__grid" style={{ bottom: `${(num(tick) / max) * 100}%` }} />
+              {(chart.y_ticks || []).map((tick, i) => (
+                <i key={`g-${i}`} className="sd-chart__grid" style={{ bottom: `${(num(tick) / max) * 100}%` }} />
               ))}
               <svg className="sd-chart__line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
                 {chartSegments(current, max).map((points) => {
@@ -415,18 +454,20 @@ function TrafficChart({ chart }) {
                   return d ? <path key={d} d={d} /> : null;
                 })}
               </svg>
-              {current.map((value, i) =>
-                value == null ? null : (
-                  <i
-                    key={`dot-${i}`}
-                    className="sd-chart__dot"
-                    style={{
-                      left: `${((i + 0.5) / current.length) * 100}%`,
-                      bottom: `${Math.min(100, Math.max(0, (num(value) / max) * 100))}%`,
-                    }}
-                  />
-                ),
-              )}
+              {current.length <= 40
+                ? current.map((value, i) =>
+                    value == null ? null : (
+                      <i
+                        key={`dot-${i}`}
+                        className="sd-chart__dot"
+                        style={{
+                          left: `${((i + 0.5) / current.length) * 100}%`,
+                          bottom: `${Math.min(100, Math.max(0, (num(value) / max) * 100))}%`,
+                        }}
+                      />
+                    ),
+                  )
+                : null}
             </div>
           </div>
           <div className="sd-chart__x">

@@ -2588,6 +2588,15 @@ button.switch-toggle:disabled {
   gap: 0.35rem;
 }
 
+.sd-chart--dual .sd-chart__frame {
+  grid-template-columns: 2.1rem 1fr 1.8rem;
+}
+
+.sd-chart__y--traffic {
+  text-align: left;
+  color: #7ec4ff;
+}
+
 .sd-chart__y {
   display: flex;
   flex-direction: column;
@@ -2828,6 +2837,16 @@ button.switch-toggle:disabled {
   stroke-width: 1.8;
 }
 
+.sd-chart__line.sd-chart__line--traffic {
+  z-index: 2;
+  color: #f0c36a;
+  opacity: 1;
+}
+
+.sd-chart__line.sd-chart__line--traffic path {
+  stroke-width: 2.2;
+}
+
 .sd-chart__dot {
   position: absolute;
   z-index: 2;
@@ -2837,6 +2856,11 @@ button.switch-toggle:disabled {
   border-radius: 50%;
   background: #7ec4ff;
   pointer-events: none;
+}
+
+.sd-chart__dot.sd-chart__dot--overlay {
+  z-index: 3;
+  background: #f0c36a;
 }
 
 .sd-chart--traffic .sd-chart__plot {

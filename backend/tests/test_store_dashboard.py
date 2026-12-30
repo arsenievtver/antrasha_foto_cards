@@ -214,8 +214,16 @@ class ComputeTests(unittest.TestCase):
         self.assertEqual(rows["traffic"]["hint"], "с 11 дек")
         self.assertIsNone(rows["traffic"]["base"])
         self.assertEqual(rows["conversion"]["value"], 10.0)
+        self.assertEqual(view["chart"]["traffic"][9], None)
+        self.assertEqual(view["chart"]["traffic"][10], 10)
+        self.assertEqual(len(view["chart"]["traffic"]), 20)
         day = {r["key"]: r for r in render_period(payload, "day", date(2026, 12, 20))["funnel"]}
         self.assertIsNone(day["traffic"]["hint"])
+        season = render_period(payload, "season", date(2026, 12, 20))
+        traffic_chart = season["traffic_block"]["chart"]
+        self.assertEqual(len(traffic_chart["current"]), len(season["chart"]["current"]))
+        self.assertIsNone(traffic_chart["current"][0])
+        self.assertEqual(traffic_chart["current"][-1], 10)
 
     def test_traffic_compares_with_last_year(self):
         days = build_days([_sale("2025-12-01", "y", 10000), _sale("2026-12-01", "c", 10000)], [], [])

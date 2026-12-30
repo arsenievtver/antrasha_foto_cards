@@ -459,8 +459,30 @@ def _line_chart(labels: list[str], current: list, ticks: list[bool], sublabels: 
     }
 
 
+def _traffic_series(traffic: dict[str, int] | None, points: list[tuple[str, date, date]]) -> list:
+    if not traffic:
+        return []
+    return [traffic.get(a.isoformat()) for _label, a, _b in points]
+
+
+def _rolling_traffic(traffic: dict[str, int], days: list[date], window: int = 7) -> list:
+    """Среднее по дням со счётчиком. День без счётчика остаётся пустым."""
+    out = []
+    for i, day in enumerate(days):
+        if day.isoformat() not in traffic:
+            out.append(None)
+            continue
+        vals = []
+        for prev in days[max(0, i - window + 1) : i + 1]:
+            key = prev.isoformat()
+            if key in traffic:
+                vals.append(traffic[key])
+        out.append(round(sum(vals) / len(vals), 1) if vals else None)
+    return out
+
+
 def _traffic_chart(payload: dict, period: str, start: date, end: date) -> dict:
-    """Линия трафика: по часам за день, по дням за остальные периоды."""
+    """Линия трафика: по часам за день, по дням за неделю и месяц, среднее за 7 дней за сезон и год."""
     if period == "day":
         visitors = (payload.get("traffic_hours") or {}).get(start.isoformat())
         if not visitors or not any(visitors):
@@ -477,32 +499,34 @@ def _traffic_chart(payload: dict, period: str, start: date, end: date) -> dict:
             "Линия — вошедшие по часам.",
         )
     traffic = payload.get("traffic") or {}
-    points = [(label, a, traffic.get(a.isoformat())) for label, a, _b in chart_points(period, start, end)]
-    while points and points[0][2] is None:
-        points.pop(0)
-    while points and points[-1][2] is None:
-        points.pop()
-    short = len(points) <= 14
+    points = chart_points(period, start, end)
+    if period in ("season", "year"):
+        days = [a for _label, a, _b in points]
+        labels = [label for label, _a, _b in points]
+        ticks = [bool(label) for label in labels]
+        current = _rolling_traffic(traffic, days)
+        return _line_chart(labels, current, ticks, [""] * len(labels), "Линия — среднее число вошедших за 7 дней.")
+    raw = [(label, a, traffic.get(a.isoformat())) for label, a, _b in points]
+    while raw and raw[0][2] is None:
+        raw.pop(0)
+    while raw and raw[-1][2] is None:
+        raw.pop()
+    short = len(raw) <= 14
     labels = []
     sublabels = []
     ticks = []
     current = []
-    for i, (label, a, value) in enumerate(points):
+    for i, (label, a, value) in enumerate(raw):
         current.append(value)
         if period == "week" or short:
             labels.append(str(a.day) if short and period != "week" else label)
             sublabels.append("" if short and period != "week" else str(a.day))
             ticks.append(True)
-        elif period == "month":
+        else:
             labels.append(str(a.day))
             sublabels.append("")
-            ticks.append(a.day == 1 or a.day % 5 == 0 or i == 0 or i == len(points) - 1)
-        else:
-            labels.append(label)
-            sublabels.append("")
-            ticks.append(bool(label) or i == 0 or i == len(points) - 1)
-    caption = "Линия — вошедшие за день."
-    return _line_chart(labels, current, ticks, sublabels, caption)
+            ticks.append(a.day == 1 or a.day % 5 == 0 or i == 0 or i == len(raw) - 1)
+    return _line_chart(labels, current, ticks, sublabels, "Линия — вошедшие за день.")
 
 
 def _traffic_block(payload: dict, period: str, days: list[dict], start: date, end: date, compare: bool) -> dict | None:
@@ -589,6 +613,9 @@ def _chart(payload: dict, period: str, today: date, start: date, end: date) -> d
         for i, (_label, a, _b) in enumerate(points):
             if current[i] > y_max:
                 peaks.append({"day": a.isoformat(), "value": current[i]})
+    visitors = _traffic_series(payload.get("traffic"), points) if period in ("week", "month") else []
+    traffic_peak = max([v for v in visitors if v is not None] or [0])
+    traffic_max = _nice_max(traffic_peak * 1.15) if traffic_peak else 0
     if period == "week":
         caption = "Дни недели, с понедельника. Нажмите на день, чтобы открыть его."
     elif period == "month":
@@ -597,6 +624,8 @@ def _chart(payload: dict, period: str, today: date, start: date, end: date) -> d
         caption = "Линия — выручка дня. Число — средняя выручка дня за месяц, процент — к прошлому месяцу."
     else:
         caption = "Линия — выручка дня. Над чертой — выручка месяца, млн ₽. Под чертой — динамика к тем же датам прошлого года."
+    if traffic_max:
+        caption = f"{caption} Линия — трафик."
     return {
         "kind": kind,
         "labels": labels,
@@ -609,6 +638,9 @@ def _chart(payload: dict, period: str, today: date, start: date, end: date) -> d
         "overlays": overlays,
         "y_max": _r(y_max),
         "y_ticks": [_r(v) for v in y_ticks],
+        "traffic": visitors if traffic_max else [],
+        "traffic_y_max": _r(traffic_max),
+        "traffic_y_ticks": [_r(traffic_max * q) for q in (0, 0.5, 1)] if traffic_max else [],
         "show_values": period == "week",
         "clip": clip,
         "peaks": peaks,
