@@ -51,8 +51,11 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
             {
                 "day": day,
                 "sales": 0.0,
+                "goods_sales": 0.0,
                 "returns": 0.0,
+                "goods_returns": 0.0,
                 "checks": 0,
+                "goods_checks": 0,
                 "units": 0.0,
                 "return_units": 0.0,
                 "listed": 0.0,
@@ -68,7 +71,10 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
     for s in [*sales, *demands]:
         r = row(s["day"])
         r["sales"] += s["sum"]
+        r["goods_sales"] += s["goods_sum"] if "goods_sum" in s else s["sum"]
         r["checks"] += 1
+        if (s.get("units") or 0) > 0:
+            r["goods_checks"] += 1
         r["units"] += s["units"]
         r["listed"] += s["listed"]
         r["markdown_units"] += s["markdown_units"]
@@ -81,6 +87,7 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
     for ret in returns:
         r = row(ret["day"])
         r["returns"] += ret["sum"]
+        r["goods_returns"] += ret["goods_sum"] if "goods_sum" in ret else ret["sum"]
         r["return_units"] += ret["units"]
     for dmd in demands:
         r = row(dmd["day"])
@@ -91,7 +98,9 @@ def build_days(sales: list[dict], returns: list[dict], demands: list[dict]) -> l
     for day in sorted(days):
         r = days[day]
         r["sales"] = round(r["sales"], 2)
+        r["goods_sales"] = round(r["goods_sales"], 2)
         r["returns"] = round(r["returns"], 2)
+        r["goods_returns"] = round(r["goods_returns"], 2)
         r["listed"] = round(r["listed"], 2)
         r["demand_sum"] = round(r["demand_sum"], 2)
         r["units"] = round(r["units"], 2)
@@ -161,6 +170,9 @@ def aggregate_span(days: list[dict], start: date, end: date, segments: dict[str,
     returns = sum(r["returns"] for r in rows)
     revenue = sales - returns
     checks = sum(r["checks"] for r in rows)
+    goods_sales = sum(r["goods_sales"] if "goods_sales" in r else r["sales"] for r in rows)
+    goods_returns = sum(r["goods_returns"] if "goods_returns" in r else r["returns"] for r in rows)
+    goods_checks = sum(r["goods_checks"] if "goods_checks" in r else r["checks"] for r in rows)
     units = sum(r["units"] for r in rows) - sum(r["return_units"] for r in rows)
     listed = sum(r["listed"] for r in rows)
     markdown_units = sum(r["markdown_units"] for r in rows)
@@ -193,8 +205,8 @@ def aggregate_span(days: list[dict], start: date, end: date, segments: dict[str,
         "units": _r(units),
         "avg_check": _r(revenue / checks) if checks else None,
         "median_check": _r(_median(check_sums)) if check_sums else None,
-        "units_per_check": round(units / checks, 2) if checks else None,
-        "avg_item": _r(revenue / units) if units else None,
+        "units_per_check": round(units / goods_checks, 2) if goods_checks else None,
+        "avg_item": _r((goods_sales - goods_returns) / units) if units else None,
         "avg_discount_pct": _pct(listed - sales, listed),
         "markdown_units_pct": _pct(markdown_units, sold_units),
         "buyers_named": len(buyers),

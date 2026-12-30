@@ -67,8 +67,6 @@ def _retail_docs(fetcher: MsFetcher, entity: str, date_from: date, date_to: date
 
 def _line_from_pos(pos: dict) -> dict | None:
     ass = pos.get("assortment") if isinstance(pos.get("assortment"), dict) else {}
-    if _is_certificate(ass):
-        return None
     qty = float(pos.get("quantity") or 0)
     price = _rub(pos.get("price"))
     disc = float(pos.get("discount") or 0)
@@ -78,14 +76,26 @@ def _line_from_pos(pos: dict) -> dict | None:
         "discount_pct": disc,
         "sum": round(qty * price * (1 - disc / 100), 2),
         "product_id": href_id(ass)[1],
+        "certificate": _is_certificate(ass),
     }
 
 
+def _goods(lines: list[dict]) -> list[dict]:
+    return [ln for ln in lines if not ln["certificate"]]
+
+
 def _sale_doc(doc: dict) -> dict | None:
+    """Чек целиком: сертификат — тоже продажа, деньги за него приходят в этот день.
+
+    Погашение потом проходит скидкой на вещи, часто до нуля. Если сертификат
+    выкинуть, эта выручка не попадёт ни в день продажи, ни в день погашения.
+    Вещи, уценка и цена вещи считаются только по товарам.
+    """
     aid, name = _agent(doc)
     lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
     if not lines:
         return None
+    goods = _goods(lines)
     moment = str(doc.get("moment") or "")
     hour = int(moment[11:13]) if len(moment) >= 13 and moment[11:13].isdigit() else None
     return {
@@ -94,9 +104,10 @@ def _sale_doc(doc: dict) -> dict | None:
         "hour": hour,
         "agent_id": aid if _named(aid, name) else None,
         "sum": round(sum(l["sum"] for l in lines), 2),
+        "goods_sum": round(sum(l["sum"] for l in goods), 2),
         "listed": round(sum(l["qty"] * l["list_price"] for l in lines), 2),
-        "units": sum(l["qty"] for l in lines),
-        "markdown_units": sum(l["qty"] for l in lines if l["discount_pct"] > 20),
+        "units": sum(l["qty"] for l in goods),
+        "markdown_units": sum(l["qty"] for l in goods if l["discount_pct"] > 20),
     }
 
 
@@ -111,12 +122,14 @@ def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[
         lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
         if not lines:
             continue
+        goods = _goods(lines)
         returns.append(
             {
                 "id": doc.get("id"),
                 "day": str(doc.get("moment") or "")[:10],
                 "sum": round(sum(l["sum"] for l in lines), 2),
-                "units": sum(l["qty"] for l in lines),
+                "goods_sum": round(sum(l["sum"] for l in goods), 2),
+                "units": sum(l["qty"] for l in goods),
             }
         )
     return sales, returns

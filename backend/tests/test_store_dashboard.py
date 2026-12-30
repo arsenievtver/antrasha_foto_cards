@@ -17,6 +17,7 @@ from app.services.store_dashboard.compute import (
     render_period,
     replace_days,
 )
+from app.services.store_dashboard.fetch import _sale_doc
 from app.services.store_dashboard.periods import appg_bounds, chart_points, history_from, is_past, period_bounds
 from app.services.store_dashboard.traffic import parse_hours, parse_profile, parse_traffic
 
@@ -257,6 +258,76 @@ class ComputeTests(unittest.TestCase):
         profits = {"closed": {"month": profit_totals(1000, 500)}, "base": {}, "today": profit_totals(1000, 0)}
         payload = build_payload([], today=date(2026, 12, 28), stock={}, profits=profits, weekly={})
         self.assertEqual(render_period(payload, "month", date(2026, 12, 28))["profit"]["margin_pct"], 75.0)
+
+
+def _pos(name: str, price_kop: float, qty: float = 1, discount: float = 0, path: str = "") -> dict:
+    return {
+        "quantity": qty,
+        "price": price_kop,
+        "discount": discount,
+        "assortment": {"name": name, "pathName": path},
+    }
+
+
+class CertificateSaleTests(unittest.TestCase):
+    def test_certificate_check_counts_in_revenue_and_stays_out_of_goods(self):
+        goods = _sale_doc(
+            {
+                "id": "g",
+                "moment": "2026-12-30 11:10:00",
+                "agent": {"id": "a1", "name": "Клиент"},
+                "_positions": [_pos("шарф", 1_350_000, path="Женское")],
+            }
+        )
+        cert = _sale_doc(
+            {
+                "id": "c",
+                "moment": "2026-12-30 15:46:00",
+                "agent": {"id": "a2", "name": "Клиент"},
+                "_positions": [_pos("сертификат 5000", 500_000, path="Сертификат")],
+            }
+        )
+        self.assertEqual(cert["sum"], 5000)
+        self.assertEqual(cert["goods_sum"], 0)
+        self.assertEqual(cert["units"], 0)
+        days = build_days([goods, cert], [], [])
+        span = aggregate_span(days, date(2026, 12, 30), date(2026, 12, 30), {}, {})
+        self.assertEqual(span["revenue"], 18500)
+        self.assertEqual(span["checks"], 2)
+        self.assertEqual(span["units_per_check"], 1)
+        self.assertEqual(span["avg_item"], 13500)
+        self.assertEqual(span["avg_check"], 9250)
+        self.assertEqual(days[0]["buyers"]["a2"], 5000)
+
+    def test_mixed_check_adds_certificate_money_and_only_goods_units(self):
+        sale = _sale_doc(
+            {
+                "id": "m",
+                "moment": "2026-12-30 12:00:00",
+                "_positions": [
+                    _pos("жакет", 1_000_000, path="Женское"),
+                    _pos("C4E-20-сертификат", 500_000, path="Сертификаты"),
+                ],
+            }
+        )
+        self.assertEqual(sale["sum"], 15000)
+        self.assertEqual(sale["goods_sum"], 10000)
+        self.assertEqual(sale["units"], 1)
+        days = build_days([sale], [], [])
+        span = aggregate_span(days, date(2026, 12, 30), date(2026, 12, 30), {}, {})
+        self.assertEqual(span["units_per_check"], 1)
+        self.assertEqual(span["avg_item"], 10000)
+        self.assertEqual(span["avg_check"], 15000)
+
+    def test_certificate_return_reduces_revenue(self):
+        days = build_days(
+            [],
+            [{"day": "2026-12-30", "sum": 5000, "goods_sum": 0, "units": 0}],
+            [],
+        )
+        span = aggregate_span(days, date(2026, 12, 30), date(2026, 12, 30), {}, {})
+        self.assertEqual(span["revenue"], -5000)
+        self.assertEqual(span["units"], 0)
 
 
 class RunnerTests(unittest.TestCase):

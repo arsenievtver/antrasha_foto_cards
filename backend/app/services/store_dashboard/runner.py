@@ -50,7 +50,7 @@ MORNING_HOUR = 8
 RECHECK_DAYS = 30
 FULL_EVERY_DAYS = 7
 PAST_PROFIT_CACHE = 200
-PAYLOAD_VERSION = 3
+PAYLOAD_VERSION = 4
 
 _run_lock = threading.Lock()
 _past_profit: OrderedDict[tuple[date, date], dict] = OrderedDict()
