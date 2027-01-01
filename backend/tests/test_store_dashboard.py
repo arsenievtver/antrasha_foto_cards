@@ -71,9 +71,16 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(period_bounds("week", today, date(2025, 11, 27)), (date(2025, 11, 24), date(2025, 11, 30)))
         self.assertEqual(period_bounds("month", today, date(2025, 2, 10)), (date(2025, 2, 1), date(2025, 2, 28)))
         self.assertEqual(period_bounds("day", today, date(2027, 1, 5)), (today, today))
-        self.assertEqual(period_bounds("year", today, date(2025, 1, 1)), (date(2026, 1, 1), today))
+        self.assertEqual(period_bounds("year", today, date(2025, 1, 1)), (date(2025, 1, 1), date(2025, 12, 31)))
+        self.assertEqual(period_bounds("season", today, date(2026, 3, 10)), (date(2026, 2, 1), date(2026, 7, 31)))
+        self.assertEqual(period_bounds("season", today, date(2026, 1, 10)), (date(2025, 8, 1), date(2026, 1, 31)))
+        self.assertEqual(period_bounds("season", today, date(2026, 12, 1)), (date(2026, 8, 1), today))
         self.assertTrue(is_past("month", today, date(2026, 11, 1)))
         self.assertFalse(is_past("month", today, date(2026, 12, 3)))
+        self.assertTrue(is_past("season", today, date(2026, 3, 1)))
+        self.assertFalse(is_past("season", today, date(2026, 8, 1)))
+        self.assertTrue(is_past("year", today, date(2025, 6, 1)))
+        self.assertFalse(is_past("year", today, date(2026, 1, 1)))
 
     def test_full_month_compares_with_full_month(self):
         self.assertEqual(appg_bounds(date(2025, 2, 1), date(2025, 2, 28)), (date(2024, 2, 1), date(2024, 2, 29)))

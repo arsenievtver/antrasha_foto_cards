@@ -62,7 +62,9 @@ class IntakeSellThroughTests(unittest.TestCase):
 
         payload = build_payload(build_days([], [], []), today=date(2026, 12, 28), stock={}, profits={}, weekly={})
         payload["intakes"] = block
-        current = render_period(payload, "day", date(2026, 12, 28))
+        current = render_period(payload, "season", date(2026, 12, 28))
+        day = render_period(payload, "day", date(2026, 12, 28))
         past = render_period(payload, "month", date(2026, 12, 28), date(2026, 11, 5))
         self.assertEqual(current["intakes"]["brands"][0]["brand"], "Giovanni")
+        self.assertIsNone(day["intakes"])
         self.assertIsNone(past["intakes"])

@@ -1,6 +1,6 @@
 /** Чистая логика экрана «Магазин»: границы периодов и выбор более свежего ответа. */
 
-export const BROWSABLE = new Set(["day", "week", "month"]);
+export const BROWSABLE = new Set(["day", "week", "month", "season", "year"]);
 
 export function parseDay(iso) {
   return new Date(`${iso}T00:00:00`);
@@ -26,6 +26,17 @@ export function periodBounds(period, iso) {
       from: isoDay(monday),
       to: isoDay(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6)),
     };
+  }
+  if (period === "season") {
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    if (month >= 8) return { from: `${year}-08-01`, to: `${year + 1}-01-31` };
+    if (month === 1) return { from: `${year - 1}-08-01`, to: `${year}-01-31` };
+    return { from: `${year}-02-01`, to: `${year}-07-31` };
+  }
+  if (period === "year") {
+    const year = d.getFullYear();
+    return { from: `${year}-01-01`, to: `${year}-12-31` };
   }
   return { from: iso, to: iso };
 }

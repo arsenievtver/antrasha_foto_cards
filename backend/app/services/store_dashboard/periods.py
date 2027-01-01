@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from app.services.weekly_insight.compute import season_bounds
 
 PERIODS = ("day", "week", "month", "season", "year")
-BROWSABLE = ("day", "week", "month")
+BROWSABLE = ("day", "week", "month", "season", "year")
 HISTORY_YEARS = 3
 WEEKDAYS_RU = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 MONTHS_RU = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
@@ -42,9 +42,11 @@ def period_bounds(period: str, today: date, on: date | None = None) -> tuple[dat
     if period == "month":
         return date(anchor.year, anchor.month, 1), min(month_end(anchor), today)
     if period == "season":
-        start, _code = season_bounds(today)
-        return start, today
-    return date(today.year, 1, 1), today
+        start, code = season_bounds(anchor)
+        last = date(start.year + 1, 1, 31) if code.startswith("ОЗ") else date(start.year, 7, 31)
+        return start, min(last, today)
+    start = date(anchor.year, 1, 1)
+    return start, min(date(anchor.year, 12, 31), today)
 
 
 def is_past(period: str, today: date, on: date | None) -> bool:

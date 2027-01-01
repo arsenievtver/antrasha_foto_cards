@@ -137,6 +137,12 @@ function seriesPoints(values, max) {
 function shiftDay(period, iso, step) {
   const d = parseDay(iso);
   if (period === "month") return isoDay(new Date(d.getFullYear(), d.getMonth() + step, 1));
+  if (period === "year") return `${d.getFullYear() + step}-01-01`;
+  if (period === "season") {
+    const month = d.getMonth() + 1;
+    if (step < 0) return month >= 8 ? `${d.getFullYear()}-02-01` : `${d.getFullYear() - 1}-08-01`;
+    return month >= 8 ? `${d.getFullYear() + 1}-02-01` : `${d.getFullYear()}-08-01`;
+  }
   d.setDate(d.getDate() + step * (period === "week" ? 7 : 1));
   return isoDay(d);
 }
@@ -155,6 +161,11 @@ function periodTitle(period, from, to) {
   if (period === "day") {
     return d.toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
   }
+  if (period === "year") return String(d.getFullYear());
+  if (period === "season") {
+    const year = d.getFullYear();
+    return d.getMonth() >= 7 ? `осень–зима ${year}/${String(year + 1).slice(2)}` : `весна–лето ${year}`;
+  }
   return `${shortDay(from)} — ${shortDay(to, true)}`;
 }
 
@@ -169,7 +180,7 @@ function NavArrow({ dir }) {
 function PeriodNav({ period, data, onPick }) {
   const prev = shiftDay(period, data.from, -1);
   const next = shiftDay(period, data.from, 1);
-  const canPrev = data.from > data.history_from;
+  const canPrev = prev >= data.history_from;
   const isMonth = period === "month";
   return (
     <div className="sd-nav">
@@ -570,10 +581,16 @@ function daysLabel(value) {
 
 const IntakeBlock = memo(function IntakeBlock({ intakes }) {
   const [open, setOpen] = useState("");
-  if (!intakes?.brands?.length) return null;
+  const brands = intakes?.brands || [];
   return (
     <section className="dash-card">
-      <h3 className="dash-card__title">Поставки сезона</h3>
+      <h3 className="dash-card__title">Продажи поставок сезона</h3>
+      {!brands.length ? (
+        <p className="field-hint">
+          Цифры появятся после утренней сборки: продажи оприходований с начала сезона, по маркам и поставкам.
+        </p>
+      ) : (
+        <>
       <div className="sd-kpis">
         <div>
           <strong>{share(intakes.sold_pct)}</strong>
@@ -603,7 +620,7 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
           <em>осталось</em>
           <small>продано</small>
         </li>
-        {intakes.brands.map((brand) => {
+        {brands.map((brand) => {
           const expanded = open === brand.brand;
           return (
             <li key={brand.brand} className={brand.slow ? "is-slow" : ""}>
@@ -651,8 +668,10 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
       </ul>
       <p className="field-hint">
         С {shortDay(intakes.season_from)} по оприходованиям сезона. Продано — пришло минус остаток тех же карточек и списания.
-        Медленные — больше 45 дней и меньше 40% продаж.
+        Нажмите марку, чтобы увидеть поставки. Медленные — больше 45 дней и меньше 40% продаж.
       </p>
+        </>
+      )}
     </section>
   );
 });
@@ -738,6 +757,8 @@ const StoreBody = memo(function StoreBody({ data, profitPending, onPickDay }) {
       </section>
 
       <TrafficBlock block={data.traffic_block} compare={compare} />
+
+      {shown === "season" && !past ? <IntakeBlock intakes={data.intakes} /> : null}
 
       <section className="dash-card">
         <h3 className="dash-card__title">Из чего сложилась выручка</h3>
@@ -891,8 +912,6 @@ const StoreBody = memo(function StoreBody({ data, profitPending, onPickDay }) {
           ) : null}
         </section>
       )}
-
-      {past ? null : <IntakeBlock intakes={data.intakes} />}
 
       <section className="dash-card">
         <h3 className="dash-card__title">Каналы</h3>
@@ -1092,7 +1111,10 @@ export default function StoreDashboard() {
             role="tab"
             aria-selected={period === p.id}
             className={period === p.id ? "sd-tabs__btn is-active" : "sd-tabs__btn"}
-            onClick={() => setPeriod(p.id)}
+            onClick={() => {
+              setPeriod(p.id);
+              setOn(null);
+            }}
           >
             {p.label}
           </button>

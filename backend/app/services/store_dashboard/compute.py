@@ -849,7 +849,7 @@ def render_period(
         },
         "stock": payload.get("stock") or {},
         "collection": weekly.get("collection"),
-        "intakes": None if past else render_intakes(payload.get("intakes"), today),
+        "intakes": None if past or period != "season" else render_intakes(payload.get("intakes"), today),
         "channels": cur.get("channels"),
         "boutique_delta_pct": _change(cur["channels"]["boutique"], (base.get("channels") or {}).get("boutique")),
         "traffic_ready": traffic is not None,

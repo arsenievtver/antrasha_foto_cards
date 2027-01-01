@@ -17,10 +17,19 @@ test("границы недели и месяца", () => {
   assert.deepEqual(periodBounds("month", "2028-02-10"), { from: "2028-02-01", to: "2028-02-29" });
 });
 
+test("границы сезона и года", () => {
+  assert.deepEqual(periodBounds("season", "2026-12-28"), { from: "2026-08-01", to: "2027-01-31" });
+  assert.deepEqual(periodBounds("season", "2026-01-10"), { from: "2025-08-01", to: "2026-01-31" });
+  assert.deepEqual(periodBounds("season", "2026-03-10"), { from: "2026-02-01", to: "2026-07-31" });
+  assert.deepEqual(periodBounds("year", "2026-12-28"), { from: "2026-01-01", to: "2026-12-31" });
+});
+
 test("дата внутри текущего периода прошлым не считается", () => {
   assert.equal(pastPeriod("week", "2026-12-29", week), null);
   assert.equal(pastPeriod("week", "2026-12-27", week).from, "2026-12-21");
-  assert.equal(pastPeriod("season", "2026-01-01", week), null);
+  assert.equal(pastPeriod("season", "2026-09-01", { from: "2026-08-01", today: "2026-12-28", history_from: "2024-01-01" }), null);
+  assert.equal(pastPeriod("season", "2026-03-01", { from: "2026-08-01", today: "2026-12-28", history_from: "2024-01-01" }).from, "2026-02-01");
+  assert.equal(pastPeriod("year", "2025-06-01", { from: "2026-01-01", today: "2026-12-28", history_from: "2024-01-01" }).from, "2025-01-01");
   assert.equal(pastPeriod("day", "2020-05-05", week).from, "2024-01-01");
 });
 
