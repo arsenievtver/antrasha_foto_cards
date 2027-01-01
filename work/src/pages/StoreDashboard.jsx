@@ -596,7 +596,7 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
           <strong>{share(intakes.sold_pct)}</strong>
           <span>продано</span>
           <small>
-            {nOrDash(intakes.sold)} из {nOrDash(intakes.arrived)} шт
+            {nOrDash(intakes.sold)} из {nOrDash(intakes.available ?? intakes.arrived)} шт
           </small>
         </div>
         <div>
@@ -638,7 +638,7 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
                 <strong>{share(brand.sold_pct)}</strong>
                 <em>
                   {nOrDash(brand.left)}
-                  <small>из {nOrDash(brand.arrived)}</small>
+                  <small>из {nOrDash(brand.available ?? brand.arrived)}</small>
                 </em>
                 <small>{nOrDash(brand.sold)} шт</small>
               </button>
@@ -656,7 +656,7 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
                       <strong>{share(ship.sold_pct)}</strong>
                       <em>
                         {nOrDash(ship.left)}
-                        <small>из {nOrDash(ship.arrived)}</small>
+                        <small>из {nOrDash(ship.available ?? ship.arrived)}</small>
                       </em>
                       <small>{nOrDash(ship.sold)} шт</small>
                     </div>
@@ -667,7 +667,7 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
         })}
       </ul>
       <p className="field-hint">
-        С {shortDay(intakes.season_from)} по оприходованиям сезона. Продано — пришло минус остаток тех же карточек и списания.
+        С {shortDay(intakes.season_from)} по оприходованиям сезона. В знаменателе — поставки сезона и остаток тех же карточек на начало. Продано — этот запас минус то, что ещё лежит, и списания. Если остаток переложили на новые карточки, это не новая поставка.
         Нажмите марку, чтобы увидеть поставки. Медленные — больше 45 дней и меньше 40% продаж.
       </p>
         </>
@@ -1009,7 +1009,7 @@ export default function StoreDashboard() {
         if (stopped || mine !== turn) return;
         accept(incoming);
         const intakes = incoming.periods?.season?.intakes;
-        const intakesPending = Boolean(incoming.periods) && intakes?.ready !== true && !(intakes?.brands || []).length;
+        const intakesPending = Boolean(incoming.periods) && intakes?.calc !== 2;
         soon = incoming.status === "running" || !incoming.periods || intakesPending;
       } catch (e) {
         if (stopped || mine !== turn) return;

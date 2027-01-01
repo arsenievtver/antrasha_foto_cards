@@ -371,7 +371,7 @@ class RunnerTests(unittest.TestCase):
             "oldest_edited_demand": lambda *_a: None,
             "profit_window": profit,
             "load_stock": lambda *_a: {},
-            "load_season_intakes": lambda *_a: {"ready": True, "brands": [{"brand": "Giovanni"}], "shipments": 1},
+            "load_season_intakes": lambda *_a: {"ready": True, "calc": 2, "brands": [{"brand": "Giovanni"}], "shipments": 1},
             "_weekly_context": lambda _db: {},
             "_counter": lambda *_a, **_k: {"traffic": None, "counter": None, "hours": None},
             "_client": lambda *_a, **_k: type("C", (), {"close": lambda self: None})(),

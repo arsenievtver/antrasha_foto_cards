@@ -289,6 +289,8 @@ def intakes_ready(payload: dict | None) -> bool:
     block = (payload or {}).get("intakes")
     if not isinstance(block, dict) or block.get("ready") is False:
         return False
+    if block.get("calc") != 2:
+        return False
     return bool(block.get("brands")) or block.get("ready") is True
 
 

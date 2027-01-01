@@ -67,7 +67,7 @@ def _payload(today: date, revenue: float = 1000) -> dict:
         "version": runner.PAYLOAD_VERSION,
         "base_day": today.isoformat(),
         "full_day": today.isoformat(),
-        "intakes": {"ready": True, "brands": [{"brand": "Giovanni"}]},
+        "intakes": {"ready": True, "calc": 2, "brands": [{"brand": "Giovanni"}]},
     }
 
 
@@ -231,7 +231,7 @@ class RefreshTests(unittest.TestCase):
 
     def test_refresh_intakes_writes_season_brands(self):
         self.seed(payload={**_payload(TODAY), "intakes": {"brands": []}})
-        with patch.object(runner, "load_season_intakes", lambda *_a: {"ready": True, "brands": [{"brand": "OUI"}]}):
+        with patch.object(runner, "load_season_intakes", lambda *_a: {"ready": True, "calc": 2, "brands": [{"brand": "OUI"}]}):
             runner.refresh_intakes(SETTINGS)
         self.assertEqual(self.board()["periods"]["season"]["intakes"]["brands"][0]["brand"], "OUI")
         self.assertEqual(len(self.rows("done")), 1)

@@ -6,16 +6,22 @@ import unittest
 from datetime import date
 
 from app.services.store_dashboard.compute import build_days, build_payload, render_period
-from app.services.store_dashboard.intakes import display_brand, render_intakes, sell_through
+from app.services.store_dashboard.intakes import display_brand, find_recards, render_intakes, sell_through
 
 
-def _doc(doc_id: str, name: str, day: str, brand: str, lines: list[tuple[str, float]]) -> dict:
+def _doc(doc_id: str, name: str, day: str, brand: str, lines: list[tuple[str, float]], **extra) -> dict:
     return {
         "id": doc_id,
         "name": name,
         "day": day,
+        "moment": extra.get("moment") or f"{day} 12:00:00",
         "brand": brand,
-        "lines": [{"key": key, "qty": qty, "cost": 1000, "name": key} for key, qty in lines],
+        "store": extra.get("store") or "s1",
+        "description": extra.get("description") or "",
+        "lines": [
+            {"key": key, "qty": qty, "cost": 1000, "name": extra.get("line_name") or key}
+            for key, qty in lines
+        ],
     }
 
 
@@ -68,3 +74,53 @@ class IntakeSellThroughTests(unittest.TestCase):
         self.assertEqual(current["intakes"]["brands"][0]["brand"], "Giovanni")
         self.assertIsNone(day["intakes"])
         self.assertIsNone(past["intakes"])
+
+    def test_opening_stock_counts_in_sold(self):
+        intakes = [_doc("g1", "00041", "2026-09-09", "Giovanni", [("a", 10)])]
+        block = sell_through(intakes, {"a": {"qty": 12, "cost": 1000}}, {}, date(2026, 12, 1), {"a": {"qty": 5, "cost": 1000}})
+        brand = block["brands"][0]
+        self.assertEqual((block["arrived"], block["opening"], block["available"], block["sold"], block["left"]), (10, 5, 15, 3, 12))
+        self.assertEqual(brand["sold_pct"], 20.0)
+
+    def test_recard_keeps_sales_of_replaced_cards(self):
+        first = _doc(
+            "e1",
+            "00037",
+            "2026-08-24",
+            "Антраша",
+            [("old-w", 126), ("old-b", 125)],
+            moment="2026-08-24 14:50:00",
+        )
+        first["lines"][0]["name"] = 'Футболка свободная "Антраша" (белый)'
+        first["lines"][1]["name"] = 'Футболка свободная "Антраша" (черный)'
+        recard = _doc(
+            "e2",
+            "00054",
+            "2026-11-05",
+            "Антраша",
+            [("new-w", 183), ("new-b", 167)],
+            moment="2026-11-05 12:57:00",
+            description="Импорт начальных остатков",
+        )
+        recard["lines"][0]["name"] = 'Футболка свободная "Антраша" 06112026/08.26 (белый, ОЗ2027, 48)'
+        recard["lines"][1]["name"] = 'Футболка свободная "Антраша" 05112026/08.26 (черный, ОЗ2027, 48)'
+        loss = {
+            "id": "l1",
+            "name": "00013",
+            "day": "2026-11-05",
+            "moment": "2026-11-05 12:31:00",
+            "store": "s1",
+            "lines": [
+                {"key": "old-w", "qty": 187, "name": 'Футболка свободная "Антраша" (белый)'},
+                {"key": "old-b", "qty": 167, "name": 'Футболка свободная "Антраша" (черный)'},
+            ],
+        }
+        recards = find_recards([first, recard], [loss])
+        self.assertEqual(len(recards), 1)
+        stock = {"new-w": {"qty": 174, "cost": 1415}, "new-b": {"qty": 161, "cost": 1415}}
+        opening = {"old-w": {"qty": 76, "cost": 1415}, "old-b": {"qty": 52, "cost": 1415}}
+        block = sell_through([first, recard], stock, {}, date(2027, 1, 1), opening, recards)
+        brand = block["brands"][0]
+        self.assertEqual(block["shipments"], 1)
+        self.assertEqual(brand["shipments"][0]["name"], "00037")
+        self.assertEqual((brand["arrived"], brand["opening"], brand["available"], brand["sold"], brand["left"], brand["written_off"]), (251, 128, 379, 40, 335, 4))
