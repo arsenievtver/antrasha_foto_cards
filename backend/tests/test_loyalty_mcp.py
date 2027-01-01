@@ -30,6 +30,8 @@ class LoyaltyMcpRegistryTests(unittest.TestCase):
         self.assertIn("calculate_bonus_check", names)
         self.assertNotIn("issue_bonus", names)
         self.assertNotIn("set_client_discount", names)
+        self.assertNotIn("set_client_notes", names)
+        self.assertNotIn("sync_loyalty_clients", names)
         self.assertNotIn("cancel_bonus_grant", names)
         self.assertNotIn("issue_bonuses_batch", names)
         self.assertIsNone(get_tool("spend_bonus"))
@@ -40,7 +42,9 @@ class LoyaltyMcpRegistryTests(unittest.TestCase):
         for required in (
             "issue_bonus",
             "set_client_discount",
+            "set_client_notes",
             "cancel_bonus_grant",
+            "sync_loyalty_clients",
             "issue_bonuses_batch",
         ):
             self.assertIn(required, names)

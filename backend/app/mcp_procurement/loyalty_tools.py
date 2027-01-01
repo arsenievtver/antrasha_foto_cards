@@ -16,6 +16,7 @@ from app.mcp_procurement.registry import (
     tool,
 )
 from app.models.mcp_api_key import OWNER_SUPERUSER
+from app.config import settings
 from app.services.loyalty import (
     SOURCE_MCP,
     LoyaltyError,
@@ -29,6 +30,7 @@ from app.services.loyalty import (
     quote_account,
     update_account,
 )
+from app.services.loyalty_client_sync import run_client_sync
 from app.services.mcp_keys import McpActor
 
 _MAX_LIST = 200
@@ -48,7 +50,7 @@ _RECIPIENT = {
 def _require_superuser_key(actor: McpActor) -> None:
     if actor.owner_role != OWNER_SUPERUSER:
         raise ToolPermissionError(
-            "Массовое начисление бонусов доступно только по ключу суперпользователя."
+            "Это действие доступно только по ключу суперпользователя."
         )
 
 
@@ -394,3 +396,64 @@ def issue_bonuses_batch_tool(
         commit=not dry,
     )
     return _jsonable(payload)
+
+
+@tool(
+    "set_client_notes",
+    "Записать пол и заметку клиента: предпочтения, размеры, комментарий. "
+    "Заметку потом можно искать. Требует ключ с правом записи.",
+    {
+        "type": "object",
+        "properties": {
+            "account_id": {"type": "string"},
+            "phone": {"type": "string"},
+            "sex": {"type": "string", "description": "MALE, FEMALE или пусто"},
+            "notes": {"type": "string", "description": "Характеристика и предпочтения, до 4000 символов"},
+        },
+    },
+    scope=SCOPE_WRITE,
+)
+def set_client_notes_tool(
+    db: Session,
+    actor: McpActor,
+    account_id: str | None = None,
+    phone: str | None = None,
+    sex: str | None = None,
+    notes: str | None = None,
+) -> dict:
+    del actor
+    aid = (account_id or "").strip()
+    tel = (phone or "").strip()
+    if not aid and not tel:
+        raise ToolArgumentError("Укажите account_id или phone")
+    if not aid:
+        account = _run(db, get_account_by_phone, tel)
+        aid = account.id
+    fields: set[str] = set()
+    if sex is not None:
+        fields.add("sex")
+    if notes is not None:
+        fields.add("notes")
+    if not fields:
+        raise ToolArgumentError("Укажите sex или notes")
+    _run(db, update_account, aid, sex=sex, notes=notes, fields=fields, commit=True)
+    return _jsonable(account_detail(get_account(db, aid)))
+
+
+@tool(
+    "sync_loyalty_clients",
+    "Забрать физлиц из МойСклад в кошелёк и обновить снимок покупок: марки, размеры, "
+    "мужские и женские вещи. Ключ суперпользователя и право записи. Бонусы не начисляет.",
+    {"type": "object", "properties": {}},
+    scope=SCOPE_WRITE,
+)
+def sync_loyalty_clients_tool(db: Session, actor: McpActor) -> dict:
+    _require_superuser_key(actor)
+    if not settings.moysklad_configured:
+        raise ToolArgumentError("Не задан MOYSKLAD_TOKEN")
+    try:
+        return _jsonable(run_client_sync(db, settings))
+    except Exception as exc:
+        db.rollback()
+        raise ToolArgumentError("Не удалось синхронизировать клиентов") from exc
+

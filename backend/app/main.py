@@ -56,6 +56,7 @@ from app.mcp_procurement.http import mcp_method_not_allowed, mcp_post
 from app.services.ai_ingest_worker import reset_stale_processing_jobs
 from app.services.gift_expiry_sms import run_expiry_sms_if_due
 from app.services.store_dashboard.runner import reset_interrupted, run_refresh_if_due
+from app.services.loyalty_client_sync import run_scheduled_if_due as run_loyalty_client_sync_if_due
 from app.services.weekly_insight.runner import run_scheduled_if_due
 from app.services.yc_photo_sync import run_sync_job_commit
 
@@ -98,6 +99,16 @@ async def _weekly_insight_loop() -> None:
             await asyncio.to_thread(run_scheduled_if_due, settings)
         except Exception:
             log.exception("weekly_insight: ошибка планировщика")
+        await asyncio.sleep(15 * 60)
+
+
+async def _loyalty_client_sync_loop() -> None:
+    await asyncio.sleep(150)
+    while True:
+        try:
+            await asyncio.to_thread(run_loyalty_client_sync_if_due, settings)
+        except Exception:
+            log.exception("loyalty_client_sync: ошибка планировщика")
         await asyncio.sleep(15 * 60)
 
 
@@ -152,6 +163,9 @@ async def lifespan(_app: FastAPI):
     if settings.gift_expiry_sms_enabled:
         tasks.append(asyncio.create_task(_gift_expiry_sms_loop()))
         log.info("SMS о сроке сертификата: за неделю, 10:00–18:00 МСК")
+    if settings.loyalty_client_sync_enabled and settings.moysklad_configured:
+        tasks.append(asyncio.create_task(_loyalty_client_sync_loop()))
+        log.info("Клиенты кошелька: добор из МойСклад после %s:00 МСК", settings.loyalty_client_sync_hour)
     yield
     for task in tasks:
         task.cancel()

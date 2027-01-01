@@ -18,12 +18,14 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import JSON
 
 from app.database import Base
 
 GRANT_SOURCES = ("giftcard", "mcp", "moysklad", "certificate")
 OPERATION_KINDS = ("GRANT", "SPEND", "RETURN", "CANCEL")
 DISCOUNT_PERCENTS = (5, 10, 15)
+CLIENT_SEXES = ("MALE", "FEMALE")
 
 
 class LoyaltyAccount(Base):
@@ -32,6 +34,10 @@ class LoyaltyAccount(Base):
         CheckConstraint(
             "discount_percent IS NULL OR discount_percent IN (5, 10, 15)",
             name="ck_loyalty_accounts_discount",
+        ),
+        CheckConstraint(
+            "sex IS NULL OR sex IN ('MALE', 'FEMALE')",
+            name="ck_loyalty_accounts_sex",
         ),
         Index(
             "uq_loyalty_accounts_ms_counterparty_id",
@@ -48,6 +54,10 @@ class LoyaltyAccount(Base):
     last_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     discount_percent: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     ms_counterparty_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    sex: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    purchase_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    profile_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

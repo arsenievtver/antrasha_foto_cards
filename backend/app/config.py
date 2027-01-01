@@ -240,6 +240,15 @@ class Settings(BaseSettings):
         default=7,
         validation_alias=AliasChoices("WEEKLY_INSIGHT_HOUR", "weekly_insight_hour"),
     )
+    # Вечерний добор клиентов МойСклад в кошелёк. Нужен MOYSKLAD_TOKEN.
+    loyalty_client_sync_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("LOYALTY_CLIENT_SYNC_ENABLED", "loyalty_client_sync_enabled"),
+    )
+    loyalty_client_sync_hour: int = Field(
+        default=21,
+        validation_alias=AliasChoices("LOYALTY_CLIENT_SYNC_HOUR", "loyalty_client_sync_hour"),
+    )
 
     # Подарочные сертификаты: SMS МТС и Telegram. Без MTS_SMS_ENABLED код пишется в лог.
     mts_sms_enabled: bool = Field(

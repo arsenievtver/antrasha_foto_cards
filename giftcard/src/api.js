@@ -212,6 +212,10 @@ export function listBonusAccounts({ query, limit } = {}) {
   return request("/loyalty/accounts", { query: { query, limit } });
 }
 
+export function syncBonusClients() {
+  return request("/loyalty/sync", { method: "POST" });
+}
+
 export function getBonusAccount(id) {
   return request(`/loyalty/accounts/${id}`);
 }

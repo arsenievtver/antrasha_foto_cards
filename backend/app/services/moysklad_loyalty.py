@@ -172,6 +172,25 @@ def resolve_account(
     return account
 
 
+def ensure_account_from_agent(db: Session, entity: dict | None) -> LoyaltyAccount | None:
+    """Карточка для клиента МойСклад: найти или завести по телефону на первом чеке."""
+    account = resolve_account(db, entity)
+    if account is not None:
+        return account
+    if not isinstance(entity, dict):
+        return None
+    phone = normalize_ru_phone(str(entity.get("phone") or ""))
+    if not phone:
+        return None
+    name, last_name = _names_from_entity(entity)
+    account = get_or_create_account(db, phone, name=name, last_name=last_name)
+    sex = str(entity.get("sex") or "").strip().upper()
+    if sex in {"MALE", "FEMALE"} and not account.sex:
+        account.sex = sex
+    _bind_counterparty(db, account, entity)
+    return account
+
+
 def _names_from_entity(entity: dict) -> tuple[str | None, str | None]:
     first = str(entity.get("legalFirstName") or "").strip() or None
     last = str(entity.get("legalLastName") or "").strip() or None
@@ -196,7 +215,7 @@ def create_or_find_counterparty(db: Session, body: dict) -> None:
 
 
 def counterparty_balance(db: Session, body: dict) -> dict:
-    account = resolve_account(db, body)
+    account = ensure_account_from_agent(db, body)
     balance = 0
     if account is not None:
         balance = active_balance(_account_grants(db, account.id), moscow_today())
@@ -205,7 +224,7 @@ def counterparty_balance(db: Session, body: dict) -> dict:
 
 def recalc_sale(db: Session, body: dict) -> dict:
     agent = body.get("agent") if isinstance(body.get("agent"), dict) else {}
-    account = resolve_account(db, agent)
+    account = ensure_account_from_agent(db, agent)
     today = moscow_today()
     known = account is not None
     balance = active_balance(_account_grants(db, account.id), today) if account else 0
@@ -396,7 +415,7 @@ def apply_sale(db: Session, body: dict, store_id: str) -> None:
         return
 
     issues: list[str] = []
-    account = resolve_account(db, agent)
+    account = ensure_account_from_agent(db, agent)
     applied = 0
     if account is not None:
         lock_account_wallet(db, account.id)

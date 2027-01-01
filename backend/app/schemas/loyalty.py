@@ -9,6 +9,9 @@ class LoyaltyAccountListItem(BaseModel):
     name: str | None
     last_name: str | None
     discount_percent: int | None
+    sex: str | None = None
+    notes: str | None = None
+    purchase_profile: dict | None = None
     balance: int
     nearest_expires_on: date | None
 
@@ -51,6 +54,8 @@ class LoyaltyAccountUpdate(BaseModel):
     name: str | None = None
     last_name: str | None = None
     discount_percent: int | None = None
+    sex: str | None = None
+    notes: str | None = None
 
 
 class BonusGrantCreate(BaseModel):

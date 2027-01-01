@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listBonusAccounts } from "../api.js";
+import { listBonusAccounts, syncBonusClients } from "../api.js";
 import BonusAccountModal from "../components/BonusAccountModal.jsx";
 import BonusGrantModal from "../components/BonusGrantModal.jsx";
 
@@ -30,6 +30,7 @@ export default function BonusesPage() {
   const [query, setQuery] = useState("");
   const [granting, setGranting] = useState(false);
   const [openId, setOpenId] = useState(null);
+  const [syncing, setSyncing] = useState(false);
 
   async function reload(nextQuery = query) {
     setLoading(true);
@@ -57,7 +58,7 @@ export default function BonusesPage() {
       <form className="toolbar" onSubmit={onSearch}>
         <input
           type="search"
-          placeholder="Поиск по телефону или имени"
+          placeholder="Поиск по телефону, имени или заметке"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -66,6 +67,25 @@ export default function BonusesPage() {
         </button>
         <button type="button" onClick={() => setGranting(true)}>
           Начислить
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={syncing}
+          onClick={async () => {
+            setSyncing(true);
+            setError("");
+            try {
+              await syncBonusClients();
+              await reload();
+            } catch (err) {
+              setError(err.message || "Не удалось забрать клиентов из МойСклад");
+            } finally {
+              setSyncing(false);
+            }
+          }}
+        >
+          {syncing ? "Синхронизация…" : "Забрать из МойСклад"}
         </button>
       </form>
 

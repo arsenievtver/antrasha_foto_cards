@@ -12,6 +12,7 @@ from app.schemas.loyalty import (
     LoyaltyAccountOut,
     LoyaltyAccountUpdate,
 )
+from app.config import settings
 from app.services.loyalty import (
     SOURCE_GIFTCARD,
     LoyaltyError,
@@ -23,6 +24,7 @@ from app.services.loyalty import (
     quote_account,
     update_account,
 )
+from app.services.loyalty_client_sync import run_client_sync
 
 router = APIRouter(prefix="/loyalty", tags=["loyalty"])
 
@@ -35,6 +37,23 @@ def _employee(principal: AdminPrincipal) -> str:
 
 def _raise(exc: LoyaltyError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+
+@router.post("/sync")
+def sync_loyalty_clients(
+    db: Session = Depends(get_db),
+    _: AdminPrincipal = Depends(require_permission("giftcards")),
+) -> dict:
+    if not settings.moysklad_configured:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Не задан токен МойСклад")
+    try:
+        return run_client_sync(db, settings)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Не удалось синхронизировать клиентов",
+        ) from exc
 
 
 @router.get("/accounts", response_model=list[LoyaltyAccountListItem])
@@ -79,6 +98,8 @@ def patch_loyalty_account(
             name=data.get("name"),
             last_name=data.get("last_name"),
             discount_percent=data.get("discount_percent"),
+            sex=data.get("sex"),
+            notes=data.get("notes"),
             fields=set(data),
         )
         db.commit()

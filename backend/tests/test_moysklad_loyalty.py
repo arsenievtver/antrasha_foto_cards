@@ -19,7 +19,13 @@ from app.models.loyalty import BonusGrant, BonusOperation, LoyaltyAccount
 from app.models.loyalty_pos import LoyaltyPosDocument
 from app.config import settings
 from app.services.gift_certificates import new_ulid
-from app.services.loyalty import cancel_grant, issue_grant, journal_matches_remaining, update_account
+from app.services.loyalty import (
+    cancel_grant,
+    get_account_by_phone,
+    issue_grant,
+    journal_matches_remaining,
+    update_account,
+)
 from app.services.loyalty_rules import moscow_today
 from app.services.moysklad_loyalty import (
     apply_return,
@@ -482,7 +488,8 @@ class MoySkladLoyaltyServiceTests(unittest.TestCase):
         db.commit()
         doc = db.scalar(select(LoyaltyPosDocument))
         self.assertEqual(doc.bonus_applied, 0)
-        self.assertIn("Клиент не найден", doc.issue or "")
+        self.assertIsNotNone(get_account_by_phone(db, "+79000000000"))
+        self.assertIn("Недостаточно бонусов", doc.issue or "")
 
     def test_verify_does_not_bind_counterparty(self):
         db = self.db()

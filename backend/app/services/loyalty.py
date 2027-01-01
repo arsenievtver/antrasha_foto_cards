@@ -127,6 +127,9 @@ def account_summary(account: LoyaltyAccount, today=None) -> dict:
         "name": account.name,
         "last_name": account.last_name,
         "discount_percent": account.discount_percent,
+        "sex": account.sex,
+        "notes": account.notes,
+        "purchase_profile": account.purchase_profile,
         "balance": active_balance(grants, day),
         "nearest_expires_on": nearest_expiry(grants, day),
     }
@@ -184,6 +187,7 @@ def list_accounts(db: Session, query: str | None = None, limit: int = 50) -> lis
             LoyaltyAccount.phone.ilike(like),
             LoyaltyAccount.name.ilike(like),
             LoyaltyAccount.last_name.ilike(like),
+            LoyaltyAccount.notes.ilike(like),
         ]
         if phone:
             filters.append(LoyaltyAccount.phone == phone)
@@ -243,6 +247,8 @@ def update_account(
     name: str | None = None,
     last_name: str | None = None,
     discount_percent: int | None = None,
+    sex: str | None = None,
+    notes: str | None = None,
     fields: set[str] | None = None,
 ) -> LoyaltyAccount:
     account = get_account(db, account_id)
@@ -251,6 +257,16 @@ def update_account(
         account.name = _clean_name(name)
     if "last_name" in present:
         account.last_name = _clean_name(last_name)
+    if "sex" in present:
+        value = (sex or "").strip().upper() or None
+        if value not in (None, "MALE", "FEMALE"):
+            raise LoyaltyError("Пол: MALE или FEMALE")
+        account.sex = value
+    if "notes" in present:
+        text = (notes or "").strip()
+        if len(text) > 4000:
+            raise LoyaltyError("Заметка длиннее 4000 символов")
+        account.notes = text or None
     if "discount_percent" in present:
         try:
             account.discount_percent = normalize_discount(discount_percent)

@@ -34,6 +34,8 @@ export default function BonusAccountModal({ accountId, onClose, onChanged }) {
   const [cancelGrant, setCancelGrant] = useState(null);
   const [reason, setReason] = useState("");
   const [quoting, setQuoting] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [sex, setSex] = useState("");
 
   async function reload() {
     setLoading(true);
@@ -42,6 +44,8 @@ export default function BonusAccountModal({ accountId, onClose, onChanged }) {
       const data = await getBonusAccount(accountId);
       setAccount(data);
       setDiscount(data.discount_percent ? String(data.discount_percent) : "");
+      setNotes(data.notes || "");
+      setSex(data.sex || "");
     } catch (err) {
       setError(err.message || "Не удалось открыть карточку");
     } finally {
@@ -67,6 +71,32 @@ export default function BonusAccountModal({ accountId, onClose, onChanged }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveProfile() {
+    setSaving(true);
+    setError("");
+    try {
+      const data = await updateBonusAccount(accountId, {
+        sex: sex || null,
+        notes,
+      });
+      setAccount(data);
+      setNotes(data.notes || "");
+      setSex(data.sex || "");
+      onChanged();
+    } catch (err) {
+      setError(err.message || "Не удалось сохранить заметку");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function buyGenderText(value) {
+    if (value === "women") return "женские вещи";
+    if (value === "men") return "мужские вещи";
+    if (value === "both") return "мужские и женские вещи";
+    return "покупок пока нет";
   }
 
   async function confirmCancel(event) {
@@ -126,6 +156,42 @@ export default function BonusAccountModal({ accountId, onClose, onChanged }) {
                 </button>
                 <button type="button" disabled={saving} onClick={saveDiscount}>
                   {saving ? "Сохранение…" : "Сохранить скидку"}
+                </button>
+              </div>
+            </div>
+
+            <div className="form-stack account-discount">
+              <label>
+                Пол
+                <select value={sex} onChange={(event) => setSex(event.target.value)}>
+                  <option value="">не указан</option>
+                  <option value="FEMALE">женский</option>
+                  <option value="MALE">мужской</option>
+                </select>
+              </label>
+              <label>
+                Заметка
+                <textarea
+                  rows={4}
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
+                  placeholder="Предпочтения, размеры, особенности"
+                />
+              </label>
+              <p className="account-meta">
+                Покупки: {buyGenderText(account.purchase_profile?.buy_gender)}
+                {account.purchase_profile?.brands?.length
+                  ? ` · ${account.purchase_profile.brands.join(", ")}`
+                  : ""}
+                {account.purchase_profile?.sizes
+                  ? ` · ${Object.entries(account.purchase_profile.sizes)
+                      .map(([key, value]) => `${key} ${value}`)
+                      .join("; ")}`
+                  : ""}
+              </p>
+              <div className="modal-actions">
+                <button type="button" disabled={saving} onClick={saveProfile}>
+                  {saving ? "Сохранение…" : "Сохранить заметку"}
                 </button>
               </div>
             </div>
