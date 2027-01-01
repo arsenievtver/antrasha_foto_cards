@@ -78,6 +78,7 @@ def _cert_dict(cert: GiftCertificate) -> dict:
         "phone": cert.phone,
         "giver_name": cert.giver_name,
         "giver_phone": cert.giver_phone,
+        "kind": cert.kind,
     }
 
 
@@ -139,6 +140,10 @@ def _split_name(full: str | None) -> tuple[str | None, str | None]:
                 "type": "string",
                 "description": "ACTIVE, USED, EXPIRED или CANCELLED",
             },
+            "kind": {
+                "type": "string",
+                "description": "paid, marketing или unset — вид не указан",
+            },
             "limit": {
                 "type": "integer",
                 "description": f"1–{_MAX_LIST}, по умолчанию 50",
@@ -151,6 +156,7 @@ def list_gift_certificates_tool(
     actor: McpActor,
     phone: str | None = None,
     status: str | None = None,
+    kind: str | None = None,
     limit: int | None = None,
 ) -> dict:
     del actor
@@ -163,6 +169,14 @@ def list_gift_certificates_tool(
         stmt = stmt.where(GiftCertificate.phone.in_(values))
     if status:
         stmt = stmt.where(GiftCertificate.status == status.strip().upper())
+    if kind:
+        needle = kind.strip().lower()
+        if needle in ("unset", "none", "null"):
+            stmt = stmt.where(GiftCertificate.kind.is_(None))
+        elif needle in ("paid", "marketing"):
+            stmt = stmt.where(GiftCertificate.kind == needle)
+        else:
+            raise ToolArgumentError("kind: paid, marketing или unset")
     rows = db.scalars(stmt.limit(lim)).all()
     changed = False
     for cert in rows:
@@ -235,8 +249,12 @@ def get_gift_certificate_tool(db: Session, actor: McpActor, certificate_id: str)
                 "type": "boolean",
                 "description": "Отправить SMS со ссылкой на сертификат после создания",
             },
+            "kind": {
+                "type": "string",
+                "description": "paid — оплаченный, marketing — маркетинговый",
+            },
         },
-        "required": ["phone", "nominal"],
+        "required": ["phone", "nominal", "kind"],
     },
     scope=SCOPE_WRITE,
 )
@@ -255,10 +273,14 @@ def create_gift_certificate_tool(
     giver_phone: str | None = None,
     created_at: str | None = None,
     send_share_sms: bool | None = None,
+    kind: str | None = None,
 ) -> dict:
     del actor
     if nominal < 0:
         raise ToolArgumentError("nominal не может быть отрицательным")
+    kind_value = (kind or "").strip().lower()
+    if kind_value not in ("paid", "marketing"):
+        raise ToolArgumentError("kind: paid или marketing")
     ind, period = _resolve_indefinite(indefinite, period_days)
     created: date | None = None
     if created_at:
@@ -279,6 +301,7 @@ def create_gift_certificate_tool(
         period=period,
         created_at=created,
         status="ACTIVE",
+        kind=kind_value,
     )
     out = _run(db, gift_router.create_certificate, body=body)
     cert_id = out["id"]
@@ -317,8 +340,12 @@ def create_gift_certificate_tool(
                 "type": "boolean",
                 "description": "SMS со ссылкой каждому после успешного создания",
             },
+            "kind": {
+                "type": "string",
+                "description": "paid — оплаченный, marketing — маркетинговый",
+            },
         },
-        "required": ["recipients", "nominal"],
+        "required": ["recipients", "nominal", "kind"],
     },
     scope=SCOPE_WRITE,
 )
@@ -334,8 +361,12 @@ def create_gift_certificates_batch_tool(
     giver_name: str | None = None,
     giver_phone: str | None = None,
     send_share_sms: bool | None = None,
+    kind: str | None = None,
 ) -> dict:
     del actor
+    kind_value = (kind or "").strip().lower()
+    if kind_value not in ("paid", "marketing"):
+        raise ToolArgumentError("kind: paid или marketing")
     if not isinstance(recipients, list) or not recipients:
         raise ToolArgumentError("recipients — непустой массив")
     if len(recipients) > _MAX_BATCH:
@@ -374,6 +405,7 @@ def create_gift_certificates_batch_tool(
             indefinite=ind,
             period=period,
             status="ACTIVE",
+            kind=kind_value,
         )
         try:
             out = _run(db, gift_router.create_certificate, body=body)
@@ -420,6 +452,7 @@ def create_gift_certificates_batch_tool(
             "period": {"type": "integer", "description": "Дней действия, если не бессрочный"},
             "giver_name": {"type": "string"},
             "giver_phone": {"type": "string"},
+            "kind": {"type": "string", "description": "paid или marketing"},
         },
         "required": ["certificate_id"],
     },
@@ -438,22 +471,37 @@ def update_gift_certificate_tool(
     period: int | None = None,
     giver_name: str | None = None,
     giver_phone: str | None = None,
+    kind: str | None = None,
 ) -> dict:
     del actor
     cid = (certificate_id or "").strip()
     if not cid:
         raise ToolArgumentError("certificate_id обязателен")
-    patch = GiftCertificateUpdate(
-        amount=amount,
-        phone=phone,
-        name=name,
-        last_name=last_name,
-        description=description,
-        indefinite=indefinite,
-        period=period,
-        giver_name=giver_name,
-        giver_phone=giver_phone,
-    )
+    payload: dict = {}
+    if amount is not None:
+        payload["amount"] = amount
+    if phone is not None:
+        payload["phone"] = phone
+    if name is not None:
+        payload["name"] = name
+    if last_name is not None:
+        payload["last_name"] = last_name
+    if description is not None:
+        payload["description"] = description
+    if indefinite is not None:
+        payload["indefinite"] = indefinite
+    if period is not None:
+        payload["period"] = period
+    if giver_name is not None:
+        payload["giver_name"] = giver_name
+    if giver_phone is not None:
+        payload["giver_phone"] = giver_phone
+    if kind is not None:
+        kind_value = kind.strip().lower()
+        if kind_value not in ("paid", "marketing"):
+            raise ToolArgumentError("kind: paid или marketing")
+        payload["kind"] = kind_value
+    patch = GiftCertificateUpdate(**payload)
     return _run(db, gift_router.update_certificate, cert_id=cid, body=patch)
 
 

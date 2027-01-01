@@ -130,12 +130,20 @@ def hide_name(value: str | None) -> str | None:
     return value[0] + "******"
 
 
-def expire_open_transactions(db: Session, cert: GiftCertificate) -> None:
+def expire_open_transactions(
+    db: Session,
+    cert: GiftCertificate,
+    *,
+    include_confirmed: bool = True,
+) -> None:
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.gift_confirm_minutes)
+    statuses = [GiftTransactionStatus.OPENED.value]
+    if include_confirmed:
+        statuses.append(GiftTransactionStatus.CONFIRMED.value)
     rows = db.scalars(
         select(GiftCertificateTransaction).where(
             GiftCertificateTransaction.cert_id == cert.id,
-            GiftCertificateTransaction.status == GiftTransactionStatus.OPENED.value,
+            GiftCertificateTransaction.status.in_(tuple(statuses)),
         )
     ).all()
     for tran in rows:
@@ -146,6 +154,16 @@ def expire_open_transactions(db: Session, cert: GiftCertificate) -> None:
             tran.status = GiftTransactionStatus.CANCELLED.value
             if cert.actual_tran_id == tran.id:
                 cert.actual_tran_id = None
+
+
+def confirmation_is_fresh(tran: GiftCertificateTransaction) -> bool:
+    moment = tran.time
+    if moment is None:
+        return False
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=settings.gift_confirm_minutes)
+    return moment >= cutoff
 
 
 def certificate_link(slug: str) -> str:
@@ -264,9 +282,16 @@ def share_sms_messages(cert: GiftCertificate) -> list[dict]:
     return messages
 
 
-def _post_mts_sms(phone: str, text: str) -> tuple[str | None, bool, str | None]:
+def _post_mts_sms(
+    phone: str,
+    text: str,
+    *,
+    timeout: float = 20,
+    log_disabled: bool = True,
+) -> tuple[str | None, bool, str | None]:
     if not settings.mts_sms_enabled:
-        log.info("SMS выключена, текст для %s: %s", phone, text)
+        if log_disabled:
+            log.info("SMS выключена, текст для %s: %s", phone, text)
         return f"test_{uuid.uuid4()}", True, None
     if not settings.mts_login or not settings.mts_password or not settings.mts_name:
         return None, False, "SMS МТС не настроена"
@@ -287,7 +312,7 @@ def _post_mts_sms(phone: str, text: str) -> tuple[str | None, bool, str | None]:
                 ]
             },
             auth=(settings.mts_login, settings.mts_password),
-            timeout=20,
+            timeout=timeout,
         )
     except requests.RequestException as exc:
         return None, False, str(exc)
@@ -321,9 +346,17 @@ def send_share_sms(cert: GiftCertificate) -> list[dict]:
     return sent
 
 
-def send_text_sms(phone: str, text: str) -> dict:
+def send_text_sms(
+    phone: str,
+    text: str,
+    *,
+    timeout: float = 20,
+    log_disabled: bool = True,
+) -> dict:
     """Одно SMS через МТС (тот же канал, что share/confirm)."""
-    sms_id, sms_sent, sms_error = _post_mts_sms(phone, text)
+    sms_id, sms_sent, sms_error = _post_mts_sms(
+        phone, text, timeout=timeout, log_disabled=log_disabled
+    )
     return {
         "phone": phone,
         "sms_id": sms_id,

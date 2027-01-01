@@ -319,6 +319,7 @@ def load_season_intakes(fetcher: MsFetcher, today: date) -> dict:
     losses = collect_losses(fetcher, today)
     stock = collect_stock(fetcher)
     block = sell_through(intakes, stock, losses, today)
+    block["ready"] = True
     log.info(
         "store_dashboard: поставки сезона %s, марок %s, продано %s из %s",
         block["shipments"],

@@ -18,8 +18,11 @@ from app.services.store_dashboard.runner import (
     create_snapshot,
     dashboard_response,
     execute_snapshot,
+    intakes_ready,
     is_running,
+    latest_done,
     mark_stale,
+    refresh_intakes,
     refresh_live,
 )
 
@@ -58,8 +61,12 @@ def refresh_dashboard(
     mark_stale(db)
     if not is_running(db):
         if board_ready(db):
-            db.close()  # пока отвечает МойСклад, соединение не держим
-            refresh_live(settings)
+            done = latest_done(db)
+            if done is not None and not intakes_ready(done.payload):
+                background.add_task(refresh_intakes, settings)
+            else:
+                db.close()  # пока отвечает МойСклад, соединение не держим
+                refresh_live(settings)
         else:
             try:
                 background.add_task(execute_snapshot, settings, create_snapshot(db).id)

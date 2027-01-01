@@ -5,8 +5,8 @@
 }
 
 .desk-header {
-  height: 64px;
-  padding: 0 1.5rem;
+  min-height: 64px;
+  padding: 0.65rem 1.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -15,10 +15,35 @@
   background: var(--bg);
 }
 
+.desk-brand {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
 .desk-header h1 {
   margin: 0;
   font-size: 1.15rem;
-  letter-spacing: -0.02em;
+  letter-spacing: 0.08em;
+}
+
+.desk-tabs {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.desk-tab {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.92rem;
+}
+
+.desk-tab.active {
+  color: var(--text);
+  background: var(--surface);
 }
 
 .desk-header-actions {
@@ -193,6 +218,53 @@ table.certs a {
   font-size: 1.2rem;
 }
 
+.modal-sheet-wide {
+  width: min(760px, 100%);
+}
+
+.modal-backdrop-nested {
+  z-index: 70;
+}
+
+.account-meta {
+  margin: -0.4rem 0 1rem;
+  color: var(--muted);
+}
+
+.account-section {
+  margin: 1.25rem 0 0.6rem;
+  font-size: 0.95rem;
+}
+
+.account-discount {
+  margin-bottom: 0.5rem;
+}
+
+.cancel-box {
+  margin-top: 0.85rem;
+}
+
+.quote-note {
+  margin: -0.35rem 0 1rem;
+  color: var(--muted);
+}
+
+.quote-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem 1rem;
+  margin: 0;
+}
+
+.quote-grid dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.quote-grid dd {
+  margin: 0.15rem 0 0;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -203,4 +275,35 @@ table.certs a {
 .empty {
   color: var(--muted);
   padding: 2rem 0;
+}
+
+@media (max-width: 720px) {
+  .desk-header {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 0.75rem 1rem;
+  }
+
+  .desk-brand {
+    flex-wrap: wrap;
+    gap: 0.6rem 0.85rem;
+  }
+
+  .desk-header-actions {
+    margin-left: auto;
+  }
+
+  .desk-main {
+    padding: 1rem 1rem 1.5rem;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .toolbar input[type="search"] {
+    flex: 1 1 100%;
+    max-width: none;
+  }
 }

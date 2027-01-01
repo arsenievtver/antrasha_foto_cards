@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import AdminPrincipal, _bearer, get_admin_principal, require_permission, require_superuser
 from app.models.gift_certificate import (
+    GIFT_CERTIFICATE_KINDS,
     GiftCertificate,
     GiftCertificateStatus,
     GiftCertificateTransaction,
@@ -24,6 +25,12 @@ from app.schemas.gift_certificates import (
     MarketingSmsBatchResponse,
     TelegramSendBody,
 )
+from app.services.moysklad_loyalty import (
+    confirm_certificate_for_pos,
+    convert_certificate_to_bonuses,
+    lock_certificate,
+)
+from app.services.moysklad_loyalty_rules import LoyaltyApiError
 from app.services.gift_certificates import (
     allocate_code,
     allocate_public_slug,
@@ -68,6 +75,7 @@ def _out(cert: GiftCertificate) -> GiftCertificateOut:
         phone=cert.phone,
         giver_name=cert.giver_name,
         giver_phone=cert.giver_phone,
+        kind=cert.kind,
     )
 
 
@@ -192,6 +200,12 @@ def create_certificate(
     phone = body.phone.strip()
     if not phone:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Укажите телефон")
+    kind = (body.kind or "").strip()
+    if kind not in GIFT_CERTIFICATE_KINDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Укажите вид сертификата: оплаченный или маркетинговый",
+        )
     employee = body.employee.strip()
     if not employee:
         employee = (
@@ -218,6 +232,7 @@ def create_certificate(
         phone=phone,
         giver_name=(body.giver_name or "").strip() or None,
         giver_phone=(body.giver_phone or "").strip() or None,
+        kind=kind,
     )
     set_actual_status(cert)
     db.add(cert)
@@ -237,7 +252,7 @@ def update_certificate(
     db: Session = Depends(get_db),
     _: AdminPrincipal = Depends(require_permission("giftcards")),
 ) -> GiftCertificateOut:
-    cert = _get_or_404(db, cert_id)
+    cert = lock_certificate(db, cert_id) or _get_or_404(db, cert_id)
     data = body.model_dump(exclude_unset=True)
     new_amount = data.pop("amount", None)
     if new_amount is not None:
@@ -257,6 +272,13 @@ def update_certificate(
                     status=GiftTransactionStatus.DONE.value,
                 )
             )
+    if "kind" in data:
+        kind = data.get("kind")
+        if kind is not None and kind not in GIFT_CERTIFICATE_KINDS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Вид сертификата: paid или marketing",
+            )
     for field, value in data.items():
         setattr(cert, field, value)
     set_actual_status(cert)
@@ -272,7 +294,7 @@ def send_confirm_code(
     db: Session = Depends(get_db),
     _: AdminPrincipal = Depends(require_permission("giftcards")),
 ) -> dict:
-    cert = _get_or_404(db, cert_id)
+    cert = lock_certificate(db, cert_id) or _get_or_404(db, cert_id)
     set_actual_status(cert)
     expire_open_transactions(db, cert)
     if cert.status != GiftCertificateStatus.ACTIVE.value:
@@ -300,7 +322,7 @@ def send_confirm_code(
     tran.sms_sent = sms_sent
     tran.sms_error = (sms_error or "")[:256] or None
     db.commit()
-    payload: dict = {"result": "ok"}
+    payload: dict = {"result": "ok", "pos_mode": settings.moysklad_loyalty_configured}
     if not settings.mts_sms_enabled:
         payload["dev_confirm_code"] = confirm_code
     if sms_sent is False and sms_error:
@@ -315,7 +337,7 @@ def charge_certificate(
     db: Session = Depends(get_db),
     _: AdminPrincipal = Depends(require_permission("giftcards")),
 ) -> dict:
-    cert = _get_or_404(db, cert_id)
+    cert = lock_certificate(db, cert_id) or _get_or_404(db, cert_id)
     set_actual_status(cert)
     expire_open_transactions(db, cert)
     if cert.status != GiftCertificateStatus.ACTIVE.value:
@@ -337,6 +359,56 @@ def charge_certificate(
     set_actual_status(cert)
     db.commit()
     return {"result": "ok", "amount": cert.amount, "status": cert.status}
+
+
+def _loyalty_http(exc: LoyaltyApiError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=exc.error_message)
+
+
+@router.post("/confirm-for-pos/{cert_id}")
+def confirm_for_pos(
+    cert_id: str,
+    confirm_code: str = Query(...),
+    db: Session = Depends(get_db),
+    _: AdminPrincipal = Depends(require_permission("giftcards")),
+) -> dict:
+    cert = _get_or_404(db, cert_id)
+    try:
+        confirm_certificate_for_pos(db, cert, confirm_code)
+        db.commit()
+    except LoyaltyApiError as exc:
+        db.rollback()
+        raise _loyalty_http(exc) from exc
+    db.refresh(cert)
+    return {"result": "ok", "amount": cert.amount, "status": cert.status}
+
+
+@router.post("/{cert_id}/to-bonuses")
+def certificate_to_bonuses(
+    cert_id: str,
+    db: Session = Depends(get_db),
+    principal: AdminPrincipal = Depends(require_permission("giftcards")),
+) -> dict:
+    cert = _get_or_404(db, cert_id)
+    employee = (
+        (principal.user.display_name or "").strip()
+        if principal.user is not None
+        else ""
+    ) or "Сотрудник"
+    try:
+        cert, grant = convert_certificate_to_bonuses(db, cert, employee=employee)
+        db.commit()
+    except LoyaltyApiError as exc:
+        db.rollback()
+        raise _loyalty_http(exc) from exc
+    return {
+        "result": "ok",
+        "amount": cert.amount,
+        "status": cert.status,
+        "grant_id": grant.id,
+        "bonus_amount": grant.amount,
+        "expires_on": grant.expires_on.isoformat(),
+    }
 
 
 @router.get("/share-sms/{cert_id}")

@@ -281,7 +281,15 @@ def _empty_intakes(today: date) -> dict:
         "sold_pct": None,
         "days": None,
         "brands": [],
+        "ready": False,
     }
+
+
+def intakes_ready(payload: dict | None) -> bool:
+    block = (payload or {}).get("intakes")
+    if not isinstance(block, dict) or block.get("ready") is False:
+        return False
+    return bool(block.get("brands")) or block.get("ready") is True
 
 
 def _intakes(fetcher: MsFetcher, today: date, previous: dict | None) -> dict:
@@ -290,7 +298,7 @@ def _intakes(fetcher: MsFetcher, today: date, previous: dict | None) -> dict:
     except Exception:  # noqa: BLE001
         log.exception("store_dashboard: поставки сезона не собрались")
         kept = (previous or {}).get("intakes")
-        return kept if isinstance(kept, dict) else _empty_intakes(today)
+        return kept if intakes_ready({"intakes": kept}) else _empty_intakes(today)
 
 
 def _load_days(fetcher: MsFetcher, start: date, today: date) -> list[dict]:
@@ -380,7 +388,8 @@ def build_live(settings: Settings, today: date, previous: dict, weekly: dict) ->
     payload["history_from"] = previous["history_from"]
     payload["base_day"] = previous["base_day"]
     payload["full_day"] = previous["full_day"]
-    payload["intakes"] = previous.get("intakes") or _empty_intakes(today)
+    if isinstance(previous.get("intakes"), dict):
+        payload["intakes"] = previous["intakes"]
     return payload, sum(counts)
 
 
@@ -388,6 +397,47 @@ def _error_text(e: Exception) -> str:
     if isinstance(e, MoySkladAnalyticsError):
         return f"МойСклад не ответил ({f'код {e.status}' if e.status else 'нет связи'})"
     return str(e)[:500]
+
+
+def refresh_intakes(settings: Settings) -> None:
+    """Добирает продажи поставок, если снимок продаж уже есть, а поставок ещё нет."""
+    if not _run_lock.acquire(timeout=LIVE_WAIT_SEC):
+        return
+    client: MoySkladAnalyticsClient | None = None
+    try:
+        with SessionLocal() as db:
+            done = latest_done(db)
+            if done is None or not _usable(done.payload) or intakes_ready(done.payload):
+                return
+            previous = done.payload
+        if not settings.moysklad_configured:
+            return
+        client = _client(settings)
+        fetcher = MsFetcher(client)
+        intakes = load_season_intakes(fetcher, _today())
+        with SessionLocal() as db:
+            done = latest_done(db)
+            if done is None or not _usable(done.payload):
+                return
+            payload = {**done.payload, "intakes": intakes}
+            row = StoreDashboardSnapshot(
+                status="done", payload=payload, ms_requests=fetcher.requests, started_at=_now(), finished_at=_now()
+            )
+            db.add(row)
+            db.flush()
+            db.execute(
+                delete(StoreDashboardSnapshot).where(
+                    StoreDashboardSnapshot.status == "done", StoreDashboardSnapshot.id != row.id
+                )
+            )
+            db.commit()
+        log.info("store_dashboard: поставки сезона добраны, запросов МойСклад %s", fetcher.requests)
+    except Exception:  # noqa: BLE001
+        log.exception("store_dashboard: поставки сезона не добрались")
+    finally:
+        if client is not None:
+            client.close()
+        _run_lock.release()
 
 
 def refresh_live(settings: Settings) -> None:
@@ -485,16 +535,14 @@ def execute_snapshot(settings: Settings, snapshot_id) -> None:
 
 
 def next_job(payload: dict | None, done_at: datetime | None, failed_at: datetime | None, now: datetime) -> str | None:
-    """Что пора запустить планировщику: morning, live или ничего."""
+    """Что пора запустить планировщику: morning, intakes, live или ничего."""
     local = now.astimezone(TZ)
     usable = _usable(payload)
-    need_base = (
-        not usable
-        or "intakes" not in payload
-        or (local.hour >= MORNING_HOUR and payload["base_day"] != local.date().isoformat())
-    )
+    need_base = not usable or (local.hour >= MORNING_HOUR and payload["base_day"] != local.date().isoformat())
     if need_base and (failed_at is None or now - failed_at >= RETRY_AFTER):
         return "morning"
+    if usable and not intakes_ready(payload):
+        return "intakes"
     if usable and done_at is not None and live_due(done_at, now):
         return "live"
     return None
@@ -569,7 +617,7 @@ def dashboard_response(
 
 
 def run_refresh_if_due(settings: Settings) -> None:
-    """Раз в 5 минут: утренняя база, если её нет на сегодня, иначе сегодняшний день в часы бутика."""
+    """Раз в 5 минут: утренняя база, добор поставок сезона или сегодняшний день в часы бутика."""
     if not settings.moysklad_configured:
         return
     job: str | None = None
@@ -593,5 +641,7 @@ def run_refresh_if_due(settings: Settings) -> None:
                 return
     if job == "morning" and snapshot_id is not None:
         execute_snapshot(settings, snapshot_id)
+    elif job == "intakes":
+        refresh_intakes(settings)
     elif job == "live":
         refresh_live(settings)

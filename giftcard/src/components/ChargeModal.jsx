@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { chargeCertificate, sendConfirmCode } from "../api.js";
+import { chargeCertificate, confirmCertificateForPos, sendConfirmCode } from "../api.js";
 
 export default function ChargeModal({ certificate, onClose, onDone }) {
   const [sum, setSum] = useState(String(certificate.amount));
   const [code, setCode] = useState("");
   const [devCode, setDevCode] = useState("");
+  const [posMode, setPosMode] = useState(false);
   const [step, setStep] = useState("idle");
+  const [doneText, setDoneText] = useState("Списание проведено.");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -20,6 +22,7 @@ export default function ChargeModal({ certificate, onClose, onDone }) {
     try {
       const data = await sendConfirmCode(certificate.id, amount);
       setDevCode(data.dev_confirm_code || "");
+      setPosMode(Boolean(data.pos_mode));
       setStep("sent");
     } catch (err) {
       setError(err.message || "Не удалось отправить SMS");
@@ -28,12 +31,28 @@ export default function ChargeModal({ certificate, onClose, onDone }) {
     }
   }
 
-  async function confirm() {
+  async function confirmManual() {
     if (!code.trim()) return;
     setLoading(true);
     setError("");
     try {
       await chargeCertificate(certificate.id, code.trim());
+      setDoneText("Списание проведено.");
+      setStep("done");
+    } catch (err) {
+      setError(err.message || "Неверный код");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function confirmPos() {
+    if (!code.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      await confirmCertificateForPos(certificate.id, code.trim());
+      setDoneText("Сертификат подтверждён. Можно принять оплату на кассе.");
       setStep("done");
     } catch (err) {
       setError(err.message || "Неверный код");
@@ -48,7 +67,7 @@ export default function ChargeModal({ certificate, onClose, onDone }) {
         <h2>Списать {certificate.code}</h2>
         {step === "done" ? (
           <>
-            <p>Списание проведено.</p>
+            <p>{doneText}</p>
             <div className="modal-actions">
               <button type="button" onClick={onDone}>
                 Закрыть
@@ -85,8 +104,19 @@ export default function ChargeModal({ certificate, onClose, onDone }) {
                 <button type="button" disabled={loading} onClick={sendSms}>
                   {loading ? "Отправка…" : "Отправить SMS"}
                 </button>
+              ) : posMode ? (
+                <>
+                  <button type="button" className="secondary" disabled={loading} onClick={confirmManual}>
+                    {loading ? "Проверка…" : "Списать вручную"}
+                  </button>
+                  {certificate.kind === "paid" ? (
+                    <button type="button" disabled={loading} onClick={confirmPos}>
+                      {loading ? "Проверка…" : "Для оплаты на кассе"}
+                    </button>
+                  ) : null}
+                </>
               ) : (
-                <button type="button" disabled={loading} onClick={confirm}>
+                <button type="button" disabled={loading} onClick={confirmManual}>
                   {loading ? "Проверка…" : "Списать"}
                 </button>
               )}

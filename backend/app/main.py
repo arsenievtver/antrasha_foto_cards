@@ -36,6 +36,8 @@ from app.routers import (
     feed,
     guest,
     gift_certificates,
+    loyalty,
+    moysklad_loyalty,
     hero_banners,
     home_v2,
     modal_videos,
@@ -178,6 +180,8 @@ app.include_router(wardrobe.router)
 app.include_router(interactions.router)
 app.include_router(auth.router)
 app.include_router(gift_certificates.router)
+app.include_router(loyalty.router)
+app.include_router(moysklad_loyalty.router)
 app.include_router(admin.router)
 app.include_router(admin_promo_banners.router)
 app.include_router(admin_hero_banners.router)

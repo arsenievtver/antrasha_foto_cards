@@ -37,6 +37,8 @@ from app.models.shipment import Shipment
 from app.models.staff_feedback import StaffFeedback
 from app.models.a_client import AClient, AClientCaretaker, AClientWeek
 from app.models.gift_certificate import GiftCertificate, GiftCertificateTransaction
+from app.models.loyalty import BonusGrant, BonusOperation, LoyaltyAccount
+from app.models.loyalty_pos import LoyaltyPosDocument
 from app.models.user import User, UserRole
 from app.models.welcome_gift_settings import WelcomeGiftSettings
 from app.models.weekly_insight_report import WeeklyInsightReport
@@ -70,6 +72,10 @@ __all__ = [
     "FittingRequestLikedPhoto",
     "GiftCertificate",
     "GiftCertificateTransaction",
+    "LoyaltyAccount",
+    "BonusGrant",
+    "BonusOperation",
+    "LoyaltyPosDocument",
     "User",
     "UserRole",
     "UserSession",

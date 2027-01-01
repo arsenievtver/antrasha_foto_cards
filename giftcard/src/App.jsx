@@ -4,6 +4,7 @@ import Shell from "./layout/Shell.jsx";
 import CertificatePage from "./pages/CertificatePage.jsx";
 import RulesPage from "./pages/RulesPage.jsx";
 import CertificatesPage from "./pages/CertificatesPage.jsx";
+import BonusesPage from "./pages/BonusesPage.jsx";
 import Login from "./pages/Login.jsx";
 
 function RequireGift({ children }) {
@@ -29,6 +30,7 @@ export default function App() {
         }
       >
         <Route index element={<CertificatesPage />} />
+        <Route path="bonuses" element={<BonusesPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

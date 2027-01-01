@@ -30,6 +30,7 @@ class ProcurementMcpProtocolTests(unittest.TestCase):
         info = response["result"]["serverInfo"]
         self.assertEqual(info["name"], "antrasha-procurement")
         self.assertIn("Удаления нет", response["result"]["instructions"])
+        self.assertIn("list_bonus_accounts", response["result"]["instructions"])
 
     def test_read_key_does_not_see_writes_or_deletes(self):
         names = [item["name"] for item in list_tools("read")]
@@ -38,6 +39,9 @@ class ProcurementMcpProtocolTests(unittest.TestCase):
         self.assertIn("list_fx_rates", names)
         self.assertIn("list_gift_certificates", names)
         self.assertIn("get_gift_certificate", names)
+        self.assertIn("list_bonus_accounts", names)
+        self.assertIn("get_bonus_account", names)
+        self.assertIn("calculate_bonus_check", names)
         self.assertIn("get_welcome_gift_settings", names)
         self.assertIn("list_promo_banners", names)
         self.assertIn("list_hero_banners", names)
@@ -53,6 +57,8 @@ class ProcurementMcpProtocolTests(unittest.TestCase):
         self.assertNotIn("create_season", names)
         self.assertNotIn("create_gift_certificate", names)
         self.assertNotIn("create_gift_certificates_batch", names)
+        self.assertNotIn("issue_bonus", names)
+        self.assertNotIn("issue_bonuses_batch", names)
         self.assertNotIn("update_payment", names)
         self.assertFalse(any("delete" in name for name in names))
 
@@ -73,6 +79,10 @@ class ProcurementMcpProtocolTests(unittest.TestCase):
             "update_fx_rate",
             "create_gift_certificate",
             "create_gift_certificates_batch",
+            "issue_bonus",
+            "set_client_discount",
+            "cancel_bonus_grant",
+            "issue_bonuses_batch",
             "send_gift_certificate_share_sms",
             "send_marketing_sms_batch",
             "update_welcome_gift_settings",

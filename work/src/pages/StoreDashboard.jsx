@@ -587,7 +587,7 @@ const IntakeBlock = memo(function IntakeBlock({ intakes }) {
       <h3 className="dash-card__title">Продажи поставок сезона</h3>
       {!brands.length ? (
         <p className="field-hint">
-          Цифры появятся после утренней сборки: продажи оприходований с начала сезона, по маркам и поставкам.
+          Цифры появятся, как только соберутся продажи оприходований с начала сезона — по маркам и поставкам.
         </p>
       ) : (
         <>
@@ -1008,7 +1008,9 @@ export default function StoreDashboard() {
         const incoming = await fetchStoreBoard();
         if (stopped || mine !== turn) return;
         accept(incoming);
-        soon = incoming.status === "running" || !incoming.periods;
+        const intakes = incoming.periods?.season?.intakes;
+        const intakesPending = Boolean(incoming.periods) && intakes?.ready !== true && !(intakes?.brands || []).length;
+        soon = incoming.status === "running" || !incoming.periods || intakesPending;
       } catch (e) {
         if (stopped || mine !== turn) return;
         setErr(e.message);

@@ -1,4 +1,4 @@
-import { Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { clearSession } from "../api.js";
 
 export default function Shell() {
@@ -12,7 +12,20 @@ export default function Shell() {
   return (
     <div className="desk-shell">
       <header className="desk-header">
-        <h1>Сертификаты ANTRASHA</h1>
+        <div className="desk-brand">
+          <h1>ANTRASHA</h1>
+          <nav className="desk-tabs">
+            <NavLink to="/" end className={({ isActive }) => (isActive ? "desk-tab active" : "desk-tab")}>
+              Сертификаты
+            </NavLink>
+            <NavLink
+              to="/bonuses"
+              className={({ isActive }) => (isActive ? "desk-tab active" : "desk-tab")}
+            >
+              Бонусы
+            </NavLink>
+          </nav>
+        </div>
         <div className="desk-header-actions">
           <button type="button" className="secondary" onClick={logout}>
             Выйти

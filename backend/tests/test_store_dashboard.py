@@ -371,7 +371,7 @@ class RunnerTests(unittest.TestCase):
             "oldest_edited_demand": lambda *_a: None,
             "profit_window": profit,
             "load_stock": lambda *_a: {},
-            "load_season_intakes": lambda *_a: {"brands": [{"brand": "Giovanni"}], "shipments": 1},
+            "load_season_intakes": lambda *_a: {"ready": True, "brands": [{"brand": "Giovanni"}], "shipments": 1},
             "_weekly_context": lambda _db: {},
             "_counter": lambda *_a, **_k: {"traffic": None, "counter": None, "hours": None},
             "_client": lambda *_a, **_k: type("C", (), {"close": lambda self: None})(),
@@ -391,6 +391,9 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(len(live["days"]), 1)
         self.assertEqual(first["intakes"]["shipments"], 1)
         self.assertEqual(live["intakes"]["brands"][0]["brand"], "Giovanni")
+        bare = {k: v for k, v in first.items() if k != "intakes"}
+        kept, _ = runner.build_live(None, today, bare, {})
+        self.assertNotIn("intakes", kept)
 
         self.calls.clear()
         tomorrow = date(2026, 12, 29)

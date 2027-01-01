@@ -171,6 +171,21 @@ export function chargeCertificate(id, confirmCode) {
   });
 }
 
+export function confirmCertificateForPos(id, confirmCode) {
+  return request(`/gift-certificates/confirm-for-pos/${id}`, {
+    method: "POST",
+    query: { confirm_code: confirmCode },
+  });
+}
+
+export function convertCertificateToBonuses(id) {
+  return request(`/gift-certificates/${id}/to-bonuses`, { method: "POST" });
+}
+
+export function updateCertificate(id, body) {
+  return request(`/gift-certificates/${id}`, { method: "PATCH", body });
+}
+
 export function previewShareSms(id) {
   return request(`/gift-certificates/share-sms/${id}`);
 }
@@ -191,4 +206,28 @@ export async function fetchPublicCertificate(id) {
   const data = await parseResponseJson(res);
   if (!res.ok) throw new Error(detail(data, "Сертификат не найден"));
   return data;
+}
+
+export function listBonusAccounts({ query, limit } = {}) {
+  return request("/loyalty/accounts", { query: { query, limit } });
+}
+
+export function getBonusAccount(id) {
+  return request(`/loyalty/accounts/${id}`);
+}
+
+export function updateBonusAccount(id, body) {
+  return request(`/loyalty/accounts/${id}`, { method: "PATCH", body });
+}
+
+export function createBonusGrant(body) {
+  return request("/loyalty/grants", { method: "POST", body });
+}
+
+export function cancelBonusGrant(id, reason) {
+  return request(`/loyalty/grants/${id}/cancel`, { method: "POST", body: { reason } });
+}
+
+export function quoteBonusCheck(body) {
+  return request("/loyalty/quote", { method: "POST", body });
 }

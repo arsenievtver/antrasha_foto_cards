@@ -114,6 +114,7 @@ def maybe_issue_welcome_gift(
         period=row.period_days,
         name=(locked.display_name or "").strip() or None,
         phone=locked.phone,
+        kind="marketing",
     )
     set_actual_status(cert, today)
     db.add(cert)

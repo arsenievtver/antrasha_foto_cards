@@ -199,6 +199,25 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("MOYSKLAD_TOKEN", "moysklad_token"),
     )
+    # LoyaltyAPI кассы. Пустой токен или список касс — интеграция выключена, методы отвечают 404.
+    moysklad_loyalty_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MOYSKLAD_LOYALTY_TOKEN", "moysklad_loyalty_token"),
+    )
+    moysklad_loyalty_retail_store_ids: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "MOYSKLAD_LOYALTY_RETAIL_STORE_IDS",
+            "moysklad_loyalty_retail_store_ids",
+        ),
+    )
+    moysklad_loyalty_excluded_product_ids: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "MOYSKLAD_LOYALTY_EXCLUDED_PRODUCT_IDS",
+            "moysklad_loyalty_excluded_product_ids",
+        ),
+    )
     # Счётчик посетителей MegaCount через API Omega.
     omega_api_url: str = Field(
         default="https://ru5.omegacount.ru",
@@ -399,6 +418,16 @@ class Settings(BaseSettings):
     @property
     def moysklad_configured(self) -> bool:
         return bool(self.moysklad_token and str(self.moysklad_token).strip())
+
+    @property
+    def moysklad_loyalty_store_id_list(self) -> list[str]:
+        raw = self.moysklad_loyalty_retail_store_ids or ""
+        return [item.strip() for item in raw.split(",") if item.strip()]
+
+    @property
+    def moysklad_loyalty_configured(self) -> bool:
+        token = bool(self.moysklad_loyalty_token and str(self.moysklad_loyalty_token).strip())
+        return token and bool(self.moysklad_loyalty_store_id_list)
 
     @property
     def omega_configured(self) -> bool:

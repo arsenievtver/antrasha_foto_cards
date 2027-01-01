@@ -31,6 +31,7 @@ class GiftCertificateOut(BaseModel):
     phone: str
     giver_name: str | None = None
     giver_phone: str | None = None
+    kind: str | None = None
 
 
 class GiftCertificatePublicOut(BaseModel):
@@ -63,6 +64,7 @@ class GiftCertificateCreate(BaseModel):
     phone: str
     giver_name: str | None = None
     giver_phone: str | None = None
+    kind: str
 
 
 class GiftCertificateUpdate(BaseModel):
@@ -77,6 +79,7 @@ class GiftCertificateUpdate(BaseModel):
     phone: str | None = None
     giver_name: str | None = None
     giver_phone: str | None = None
+    kind: str | None = None
 
 
 class TelegramSendBody(BaseModel):

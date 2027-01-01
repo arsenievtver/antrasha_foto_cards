@@ -67,7 +67,7 @@ def _payload(today: date, revenue: float = 1000) -> dict:
         "version": runner.PAYLOAD_VERSION,
         "base_day": today.isoformat(),
         "full_day": today.isoformat(),
-        "intakes": {"brands": []},
+        "intakes": {"ready": True, "brands": [{"brand": "Giovanni"}]},
     }
 
 
@@ -221,6 +221,21 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual((body["status"], self.calls), ("running", []))
         self.assertIsNotNone(body["periods"])
 
+    def test_post_fills_empty_intakes_in_background(self):
+        self.seed(payload={**_payload(TODAY), "intakes": {"brands": []}})
+        background = BackgroundTasks()
+        with self.Session() as db, patch.object(router, "settings", SETTINGS):
+            body = router.refresh_dashboard(background, db, None)
+        self.assertEqual((body["status"], self.calls, len(background.tasks)), ("ready", [], 1))
+        self.assertIs(background.tasks[0].func, runner.refresh_intakes)
+
+    def test_refresh_intakes_writes_season_brands(self):
+        self.seed(payload={**_payload(TODAY), "intakes": {"brands": []}})
+        with patch.object(runner, "load_season_intakes", lambda *_a: {"ready": True, "brands": [{"brand": "OUI"}]}):
+            runner.refresh_intakes(SETTINGS)
+        self.assertEqual(self.board()["periods"]["season"]["intakes"]["brands"][0]["brand"], "OUI")
+        self.assertEqual(len(self.rows("done")), 1)
+
 
 class ScheduleTests(unittest.TestCase):
     def test_live_hours(self):
@@ -251,7 +266,9 @@ class ScheduleTests(unittest.TestCase):
         for name, payload, done_at, failed_at, now, expected in (
             ("базы нет", None, None, None, at("03:00"), "morning"),
             ("старая версия", {**today, "version": 0}, at("09:00"), None, at("12:00"), "morning"),
-            ("нет поставок", {k: v for k, v in today.items() if k != "intakes"}, at("12:00"), None, at("12:10"), "morning"),
+            ("нет поставок", {k: v for k, v in today.items() if k != "intakes"}, at("12:00"), None, at("12:10"), "intakes"),
+            ("пустые поставки", {**today, "intakes": {"ready": False, "brands": []}}, at("12:00"), None, at("12:10"), "intakes"),
+            ("заглушка без флага", {**today, "intakes": {"brands": []}}, at("12:00"), None, at("12:10"), "intakes"),
             ("ночь", yesterday, at("20:20", 29), None, at("07:55"), None),
             ("утро", yesterday, at("20:20", 29), None, at("08:00"), "morning"),
             ("утро упало, бутик открыт", yesterday, at("20:20", 29), at("10:20"), at("10:35"), "live"),

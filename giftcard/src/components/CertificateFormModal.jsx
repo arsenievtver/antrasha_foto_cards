@@ -20,6 +20,7 @@ export default function CertificateFormModal({ onClose, onCreated }) {
     description: "",
     indefinite: true,
     period: "",
+    kind: "",
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -36,6 +37,10 @@ export default function CertificateFormModal({ onClose, onCreated }) {
       const phone = phoneForApi(form.phone);
       if (!phone) {
         setError("Укажите корректный телефон владельца");
+        return;
+      }
+      if (form.kind !== "paid" && form.kind !== "marketing") {
+        setError("Укажите вид сертификата");
         return;
       }
       const giverPhoneRaw = form.giver_phone.trim();
@@ -58,6 +63,7 @@ export default function CertificateFormModal({ onClose, onCreated }) {
         giver_name: form.giver_name.trim() || null,
         giver_phone: giverPhone || null,
         created_at: new Date().toISOString().slice(0, 10),
+        kind: form.kind,
       });
       onCreated();
     } catch (err) {
@@ -98,6 +104,18 @@ export default function CertificateFormModal({ onClose, onCreated }) {
             value={form.giver_phone}
             onChange={(value) => setField("giver_phone", value)}
           />
+          <label>
+            Вид
+            <select
+              required
+              value={form.kind}
+              onChange={(event) => setField("kind", event.target.value)}
+            >
+              <option value="">Выберите вид</option>
+              <option value="paid">Оплаченный</option>
+              <option value="marketing">Маркетинговый</option>
+            </select>
+          </label>
           <label>
             Сумма
             <input

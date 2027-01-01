@@ -23,6 +23,7 @@ from app.services.mcp_keys import McpActor
 
 import app.mcp_procurement.a_client_tools  # noqa: F401,E402
 import app.mcp_procurement.gift_certificate_tools  # noqa: F401,E402
+import app.mcp_procurement.loyalty_tools  # noqa: F401,E402
 import app.mcp_procurement.marketing_tools  # noqa: F401,E402
 import app.mcp_procurement.modal_video_tools  # noqa: F401,E402
 import app.mcp_procurement.ranking_eval_tools  # noqa: F401,E402
@@ -94,8 +95,15 @@ SERVER_INSTRUCTIONS = (
     "send_gift_certificate_share_sms, send_marketing_sms_batch (запись; маркетинговые SMS — "
     "только ключ суперпользователя). Логика та же, что REST /gift-certificates. "
     "Срок: period_days (например 30) → не бессрочный; nominal в рублях. "
+    "kind обязателен при выпуске: paid или marketing. "
     "Массовая выдача VIP: recipients [{phone, name?, last_name?}], nominal=5000, "
     "period_days=30, send_share_sms по желанию. "
+    "Кошелёк лояльности — list_bonus_accounts, get_bonus_account, calculate_bonus_check "
+    "(чтение); issue_bonus, set_client_discount, cancel_bonus_grant (запись); "
+    "issue_bonuses_batch (запись и только ключ суперпользователя, кампания обязательна, "
+    "dry_run по умолчанию true, до 150 получателей). Суммы бонусов — целые рубли. "
+    "Скидка клиента 5, 10 или 15. calculate_bonus_check только считает чек: бонусы "
+    "не списываются. SMS при начислении нет. Удаления нет. "
     "Пользователи приложения (только ключ суперпользователя, без создания/редактирования): "
     "list_app_users (неактивные, по телефону, по имени), get_app_user (свайпы, вкус, push, "
     "ближайшие фото коллекции, сертификаты, заявки), lookup_app_users_by_phones, "

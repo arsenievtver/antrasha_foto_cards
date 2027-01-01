@@ -1,7 +1,20 @@
 import enum
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Identity, Integer, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Identity,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -16,12 +29,22 @@ class GiftCertificateStatus(str, enum.Enum):
 
 class GiftTransactionStatus(str, enum.Enum):
     OPENED = "OPENED"
+    CONFIRMED = "CONFIRMED"
     CANCELLED = "CANCELLED"
     DONE = "DONE"
 
 
+GIFT_CERTIFICATE_KINDS = ("paid", "marketing")
+
+
 class GiftCertificate(Base):
     __tablename__ = "gift_certificates"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IS NULL OR kind IN ('paid', 'marketing')",
+            name="ck_gift_certificates_kind",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(26), primary_key=True)
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
@@ -45,6 +68,7 @@ class GiftCertificate(Base):
     giver_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     expiry_sms_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     actual_tran_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     transactions: Mapped[list["GiftCertificateTransaction"]] = relationship(
         back_populates="certificate",
