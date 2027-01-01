@@ -12,6 +12,7 @@ from app.services.store_dashboard.compute import (
     aggregate_span,
     build_days,
     build_payload,
+    current_profit,
     diagnose,
     profit_totals,
     render_period,
@@ -123,6 +124,11 @@ class ComputeTests(unittest.TestCase):
         self.assertFalse(day["compare"])
         self.assertIsNone(day["base"])
         self.assertIsNone(day["diagnosis"])
+        self.assertEqual(current_profit({"today": profit_totals(100, 40)}, "day"), (None, None))
+        self.assertEqual(
+            current_profit({"closed": {"day": None}, "today": profit_totals(100, 40)}, "day")[0]["revenue"],
+            100,
+        )
         season = render_period(payload, "season", date(2026, 12, 20))
         self.assertEqual(season["chart"]["kind"], "overlay")
         self.assertTrue(season["chart"]["overlays"])
@@ -338,6 +344,10 @@ class RunnerTests(unittest.TestCase):
             self.calls.append(("retail", a, b))
             return [_sale(b.isoformat(), "x", 1000)], []
 
+        def sales(_f, a, b):
+            self.calls.append(("retail", a, b))
+            return [_sale(b.isoformat(), "x", 1000)]
+
         def demands(_f, a, b):
             self.calls.append(("demand", a, b))
             return []
@@ -348,12 +358,16 @@ class RunnerTests(unittest.TestCase):
 
         for name, fn in {
             "collect_retail": retail,
+            "collect_sales": sales,
+            "collect_returns": lambda *_a: [],
             "collect_demands": demands,
             "oldest_edited_demand": lambda *_a: None,
             "profit_window": profit,
             "load_stock": lambda *_a: {},
+            "load_season_intakes": lambda *_a: {"brands": [{"brand": "Giovanni"}], "shipments": 1},
             "_weekly_context": lambda _db: {},
-            "_counter": lambda *_a: {"traffic": None, "counter": None, "hours": None},
+            "_counter": lambda *_a, **_k: {"traffic": None, "counter": None, "hours": None},
+            "_client": lambda *_a, **_k: type("C", (), {"close": lambda self: None})(),
         }.items():
             patcher = patch.object(runner, name, fn)
             patcher.start()
@@ -365,9 +379,11 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.calls[0], ("retail", date(2023, 1, 1), today))
 
         self.calls.clear()
-        live = runner.build_live(None, None, None, today, first)
-        self.assertEqual(self.calls, [("retail", today, today), ("demand", today, today), ("profit", today, today)])
+        live, _requests = runner.build_live(None, today, first, {})
+        self.assertCountEqual(self.calls, [("retail", today, today), ("demand", today, today), ("profit", today, today)])
         self.assertEqual(len(live["days"]), 1)
+        self.assertEqual(first["intakes"]["shipments"], 1)
+        self.assertEqual(live["intakes"]["brands"][0]["brand"], "Giovanni")
 
         self.calls.clear()
         tomorrow = date(2026, 12, 29)
@@ -386,7 +402,8 @@ class RunnerTests(unittest.TestCase):
     def test_live_catches_up_missed_days(self):
         first = runner.build_morning(None, None, None, date(2026, 12, 26), None)
         self.calls.clear()
-        live = runner.build_live(None, None, None, date(2026, 12, 28), first)
-        self.assertEqual(self.calls[0], ("retail", date(2026, 12, 26), date(2026, 12, 28)))
+        live, _requests = runner.build_live(None, date(2026, 12, 28), first, {})
+        self.assertIn(("retail", date(2026, 12, 26), date(2026, 12, 28)), self.calls)
+        self.assertEqual([c for c in self.calls if c[0] == "profit"], [("profit", date(2026, 12, 28), date(2026, 12, 28))])
         self.assertEqual(live["profits"]["day"], "2026-12-28")
         self.assertEqual(live["base_day"], "2026-12-26")

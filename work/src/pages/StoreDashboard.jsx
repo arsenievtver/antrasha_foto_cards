@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchStoreDashboard, refreshStoreDashboard } from "../api.js";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { fetchStoreBoard, fetchStorePeriod, refreshStoreDashboard } from "../api.js";
 import { num } from "../utils/money.js";
+import { BROWSABLE, isoDay, nextBoard, parseDay, pastPeriod } from "../utils/storeBoard.js";
 
 const PERIODS = [
   { id: "day", label: "День" },
@@ -131,18 +132,6 @@ function seriesPoints(values, max) {
       return `${x.toFixed(2)},${y.toFixed(2)}`;
     })
     .join(" ");
-}
-
-const BROWSABLE = new Set(["day", "week", "month"]);
-
-function parseDay(iso) {
-  return new Date(`${iso}T00:00:00`);
-}
-
-function isoDay(d) {
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
 }
 
 function shiftDay(period, iso, step) {
@@ -569,57 +558,495 @@ function StatusBar({ aStatus }) {
   );
 }
 
+
+function daysLabel(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = Math.round(num(value));
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  const word = mod10 === 1 && mod100 !== 11 ? "день" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "дня" : "дней";
+  return `${n} ${word}`;
+}
+
+const IntakeBlock = memo(function IntakeBlock({ intakes }) {
+  const [open, setOpen] = useState("");
+  if (!intakes?.brands?.length) return null;
+  return (
+    <section className="dash-card">
+      <h3 className="dash-card__title">Поставки сезона</h3>
+      <div className="sd-kpis">
+        <div>
+          <strong>{share(intakes.sold_pct)}</strong>
+          <span>продано</span>
+          <small>
+            {nOrDash(intakes.sold)} из {nOrDash(intakes.arrived)} шт
+          </small>
+        </div>
+        <div>
+          <strong>{nOrDash(intakes.left)}</strong>
+          <span>ещё в наличии, шт</span>
+          <small>{rub(intakes.left_cost)}</small>
+        </div>
+        <div>
+          <strong>{daysLabel(intakes.days)}</strong>
+          <span>старшей поставке</span>
+          <small>
+            {nOrDash(intakes.shipments)} поставок
+            {intakes.written_off ? ` · списано ${nOrDash(intakes.written_off)}` : ""}
+          </small>
+        </div>
+      </div>
+      <ul className="sd-intakes">
+        <li className="sd-intakes__head" aria-hidden>
+          <span>марка</span>
+          <strong>%</strong>
+          <em>осталось</em>
+          <small>продано</small>
+        </li>
+        {intakes.brands.map((brand) => {
+          const expanded = open === brand.brand;
+          return (
+            <li key={brand.brand} className={brand.slow ? "is-slow" : ""}>
+              <button type="button" className="sd-intakes__brand" onClick={() => setOpen(expanded ? "" : brand.brand)}>
+                <span>
+                  {brand.brand}
+                  <small>
+                    {daysLabel(brand.days)}
+                    {brand.last_days != null && brand.last_days !== brand.days
+                      ? ` · последняя поставка ${daysLabel(brand.last_days)} назад`
+                      : ""}
+                    {brand.weeks_cover != null ? ` · запас на ${nOrDash(brand.weeks_cover, 1)} нед` : ""}
+                  </small>
+                </span>
+                <strong>{share(brand.sold_pct)}</strong>
+                <em>
+                  {nOrDash(brand.left)}
+                  <small>из {nOrDash(brand.arrived)}</small>
+                </em>
+                <small>{nOrDash(brand.sold)} шт</small>
+              </button>
+              {expanded
+                ? brand.shipments.map((ship) => (
+                    <div key={ship.id || `${ship.day}-${ship.name}`} className={`sd-intakes__ship${ship.slow ? " is-slow" : ""}`}>
+                      <span>
+                        {shortDay(ship.day)} · {ship.name}
+                        <small>
+                          {daysLabel(ship.days)}
+                          {ship.written_off ? ` · списано ${nOrDash(ship.written_off)}` : ""}
+                          {ship.weeks_cover != null ? ` · запас на ${nOrDash(ship.weeks_cover, 1)} нед` : ""}
+                        </small>
+                      </span>
+                      <strong>{share(ship.sold_pct)}</strong>
+                      <em>
+                        {nOrDash(ship.left)}
+                        <small>из {nOrDash(ship.arrived)}</small>
+                      </em>
+                      <small>{nOrDash(ship.sold)} шт</small>
+                    </div>
+                  ))
+                : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="field-hint">
+        С {shortDay(intakes.season_from)} по оприходованиям сезона. Продано — пришло минус остаток тех же карточек и списания.
+        Медленные — больше 45 дней и меньше 40% продаж.
+      </p>
+    </section>
+  );
+});
+
+const StoreBody = memo(function StoreBody({ data, profitPending, onPickDay }) {
+  const cur = data.current || {};
+  const base = data.base || {};
+  const profit = data.profit || {};
+  const profitBase = data.profit_base || {};
+  const clients = data.clients || {};
+  const weekly = clients.weekly || {};
+  const stock = data.stock || {};
+  const compare = Boolean(data.compare);
+  const past = Boolean(data.past);
+  const shown = data.period;
+  const listMod = compare ? "" : " is-plain";
+
+  return (
+    <div className="sd-body">
+      {data.diagnosis ? (
+        <section className={`sd-diag sd-diag--${data.diagnosis.tone || "neutral"}`}>
+          <h2>{data.diagnosis.title}</h2>
+          <p>{data.diagnosis.text}</p>
+        </section>
+      ) : null}
+
+      <section className="dash-card">
+        <h3 className="dash-card__title">Выручка бутика</h3>
+        {shown === "day" ? (
+          <div className="sd-kpis sd-kpis--day">
+            <div>
+              <strong>{rub(cur.revenue)}</strong>
+            </div>
+          </div>
+        ) : (
+          <div className="sd-kpis">
+            <div>
+              <strong>{rub(cur.revenue)}</strong>
+              {compare ? <span className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</span> : null}
+              <small>
+                {compare ? (
+                  <>
+                    год назад
+                    <br />
+                    {rub(base.revenue)}
+                  </>
+                ) : (
+                  "выручка"
+                )}
+              </small>
+            </div>
+            <div>
+              <strong>{nOrDash(cur.checks)}</strong>
+              {compare ? <span className={toneClass(data.delta_pct?.checks)}>{pct(data.delta_pct?.checks)}</span> : null}
+              <small>
+                чеков
+                {compare ? (
+                  <>
+                    <br />
+                    год назад {nOrDash(base.checks)}
+                  </>
+                ) : null}
+              </small>
+            </div>
+            <div>
+              <strong>{rub(cur.avg_check)}</strong>
+              {compare ? <span className={toneClass(data.delta_pct?.avg_check)}>{pct(data.delta_pct?.avg_check)}</span> : null}
+              <small>
+                средний чек
+                {compare ? (
+                  <>
+                    <br />
+                    год назад {rub(base.avg_check)}
+                  </>
+                ) : null}
+              </small>
+            </div>
+          </div>
+        )}
+        {data.chart?.kind !== "none" ? (
+          <RevenueChart chart={data.chart} onPickDay={shown === "week" || shown === "month" ? onPickDay : undefined} />
+        ) : null}
+      </section>
+
+      <TrafficBlock block={data.traffic_block} compare={compare} />
+
+      <section className="dash-card">
+        <h3 className="dash-card__title">Из чего сложилась выручка</h3>
+        <ul className={`sd-funnel${listMod}`}>
+          {compare ? (
+            <li className="sd-funnel__head" aria-hidden>
+              <span></span>
+              <strong></strong>
+              <em></em>
+              <small>год назад</small>
+            </li>
+          ) : null}
+          {(data.funnel || []).map((row) => {
+            const pending = Boolean(row.note);
+            return (
+              <li key={row.key} className={pending || row.value == null ? "is-muted" : ""}>
+                <span>
+                  {row.label}
+                  {row.hint ? <small className="sd-funnel__hint">{row.hint}</small> : null}
+                  {!compare && pending ? <small className="sd-funnel__hint">{row.note}</small> : null}
+                </span>
+                <strong>{row.value == null ? "—" : funnelValue(row, "value")}</strong>
+                {!compare ? null : pending ? (
+                  <em className="sd-funnel__note">{row.note}</em>
+                ) : (
+                  <>
+                    <em className={toneClass(row.delta_pct)}>{pct(row.delta_pct)}</em>
+                    <small>{row.base != null ? funnelValue(row, "base") : "—"}</small>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="dash-card">
+        <h3 className="dash-card__title">Маржа и скидка</h3>
+        {profitPending ? <p className="field-hint">Маржа за прошлый период загружается.</p> : null}
+        <div className="sd-kpis">
+          <div>
+            <strong>{profit.margin_pct != null ? `${nOrDash(profit.margin_pct, 1)}%` : "—"}</strong>
+            <span>маржа</span>
+            {compare ? (
+              <small>год назад {profitBase.margin_pct != null ? `${nOrDash(profitBase.margin_pct, 1)}%` : "—"}</small>
+            ) : null}
+          </div>
+          <div>
+            <strong>{profit.markup_pct != null ? `${nOrDash(profit.markup_pct, 1)}%` : "—"}</strong>
+            <span>наценка</span>
+            {compare ? (
+              <small>год назад {profitBase.markup_pct != null ? `${nOrDash(profitBase.markup_pct, 1)}%` : "—"}</small>
+            ) : null}
+          </div>
+          <div>
+            <strong>{cur.markdown_units_pct != null ? `${nOrDash(cur.markdown_units_pct, 1)}%` : "—"}</strong>
+            <span className={toneClass(data.delta_pct?.markdown_units_pct, true)}>уценка &gt;20%</span>
+            <small>
+              {compare ? `год назад ${data.base?.markdown_units_pct != null ? `${nOrDash(base.markdown_units_pct, 1)}%` : "—"} · ` : ""}
+              скидка {nOrDash(cur.avg_discount_pct, 1)}%
+              {compare && base.avg_discount_pct != null ? `, год назад ${nOrDash(base.avg_discount_pct, 1)}%` : ""}
+            </small>
+          </div>
+        </div>
+      </section>
+
+      <section className="dash-card">
+        <h3 className="dash-card__title">Клиенты A</h3>
+        <div className="sd-kpis">
+          {past ? (
+            <>
+              <div>
+                <strong>{nOrDash(cur.buyers_named)}</strong>
+                <span>клиентов</span>
+              </div>
+              <div>
+                <strong>{rub(cur.revenue_a)}</strong>
+                <span>выручка A</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <strong>{nOrDash(weekly.active)}</strong>
+                <span>в ритме</span>
+                <small>новых {nOrDash(weekly.new_active)}</small>
+              </div>
+              <div>
+                <strong>{nOrDash(weekly.watch)}</strong>
+                <span>на контроле</span>
+                <small>
+                  {clients.returned_from_watch?.watch_size
+                    ? `вернулись ${nOrDash(clients.returned_from_watch?.clients)} из ${nOrDash(clients.returned_from_watch?.watch_size)}`
+                    : "после недельного среза"}
+                </small>
+              </div>
+            </>
+          )}
+          <div>
+            <strong>{nOrDash(cur.buyers_a)}</strong>
+            {compare ? <span className={toneClass(data.delta_pct?.buyers_a)}>{pct(data.delta_pct?.buyers_a)}</span> : null}
+            <small>A купили{compare ? `, год назад ${nOrDash(base.buyers_a)}` : ""}</small>
+          </div>
+        </div>
+        {past ? null : <StatusBar aStatus={weekly.a_status} />}
+        <ul className={`sd-abc${listMod}`}>
+          {compare ? (
+            <li className="sd-abc__head" aria-hidden>
+              <span></span>
+              <strong></strong>
+              <em></em>
+              <small>год назад</small>
+            </li>
+          ) : null}
+          {["A", "B", "C"].map((seg) => (
+            <li key={seg}>
+              <span>{seg}</span>
+              <strong>{share(cur.segments?.[seg]?.share_pct)}</strong>
+              <em>{rub(cur.segments?.[seg]?.revenue)}</em>
+              {compare ? <small>{share(base.segments?.[seg]?.share_pct)}</small> : null}
+            </li>
+          ))}
+        </ul>
+        <p className="field-hint">
+          Доля именной выручки периода.{past ? "" : " Статусы A — срез последней недели."}
+        </p>
+      </section>
+
+      {past ? null : (
+        <section className="dash-card">
+          <h3 className="dash-card__title">Полка</h3>
+          <div className="sd-kpis">
+            <div>
+              <strong>{rub(stock.month_start?.cost)}</strong>
+              <span>на {stock.month_start_day || "1-е"}</span>
+              <small>год назад {rub(stock.month_start_ly?.cost)}</small>
+            </div>
+            <div>
+              <strong>{rub(stock.boutique_now?.cost)}</strong>
+              <span>бутик сейчас</span>
+              <small>склад Сток {rub(stock.stock_now?.cost)}</small>
+            </div>
+            <div>
+              <strong>{nOrDash(data.collection?.on_hand_units)}</strong>
+              <span>новая коллекция, шт</span>
+              <small>год назад {nOrDash(data.collection?.on_hand_units_ly)}</small>
+            </div>
+          </div>
+          {weekly.months_of_stock ? (
+            <p className="field-hint">Запас около {nOrDash(weekly.months_of_stock, 1)} мес продаж, по недельному срезу.</p>
+          ) : null}
+        </section>
+      )}
+
+      {past ? null : <IntakeBlock intakes={data.intakes} />}
+
+      <section className="dash-card">
+        <h3 className="dash-card__title">Каналы</h3>
+        <ul className={`sd-channels${listMod}`}>
+          {compare ? (
+            <li className="sd-channels__head" aria-hidden>
+              <span></span>
+              <strong></strong>
+              <em></em>
+              <small>год назад</small>
+            </li>
+          ) : null}
+          <li>
+            <span>Бутик</span>
+            <strong>{rub(data.channels?.boutique)}</strong>
+            {compare ? (
+              <>
+                <em className={toneClass(data.boutique_delta_pct)}>{pct(data.boutique_delta_pct)}</em>
+                <small>{rub(base.channels?.boutique)}</small>
+              </>
+            ) : null}
+          </li>
+          <li>
+            <span>Отгрузки</span>
+            <strong>{rub(data.channels?.demand)}</strong>
+            {compare ? (
+              <>
+                <em className={toneClass(data.delta_pct?.demand_revenue)}>{pct(data.delta_pct?.demand_revenue)}</em>
+                <small>{rub(base.channels?.demand)}</small>
+              </>
+            ) : null}
+          </li>
+          <li className="is-muted">
+            <span>
+              Аутлет
+              {compare ? null : <small className="sd-funnel__hint">касса пока не работает</small>}
+            </span>
+            <strong>—</strong>
+            {compare ? <em className="sd-channels__note">касса пока не работает</em> : null}
+          </li>
+        </ul>
+      </section>
+    </div>
+  );
+});
+
+const CHECK_MS = 5 * 60 * 1000;
+const SOON_MS = 5000;
+const PERIOD_KEY = "store-dashboard-period";
+const DEFAULT_PERIOD = "day";
+
+let lastBoard = null;
+
+function savedPeriod() {
+  try {
+    const id = sessionStorage.getItem(PERIOD_KEY);
+    if (PERIODS.some((p) => p.id === id)) return id;
+  } catch {
+    /* хранилище недоступно — открываем день */
+  }
+  return DEFAULT_PERIOD;
+}
+
 export default function StoreDashboard() {
-  const [period, setPeriod] = useState("season");
+  const [period, setPeriod] = useState(savedPeriod);
   const [on, setOn] = useState(null);
-  const [payload, setPayload] = useState(null);
+  const [board, setBoard] = useState(lastBoard);
   const [err, setErr] = useState("");
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pastViews, setPastViews] = useState({});
+  const [pastErr, setPastErr] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [pull, setPull] = useState(0);
   const pullStart = useRef(null);
-  const requestId = useRef(0);
-  const anchor = BROWSABLE.has(period) ? on : null;
 
-  const load = useCallback(async () => {
-    const id = ++requestId.current;
-    const data = await fetchStoreDashboard(period, anchor);
-    if (id === requestId.current) setPayload(data);
-    return data;
-  }, [period, anchor]);
+  const accept = useCallback((incoming) => {
+    lastBoard = nextBoard(lastBoard, incoming);
+    setBoard(lastBoard);
+    setErr("");
+  }, []);
+
+  const running = board?.status === "running";
 
   useEffect(() => {
+    let stopped = false;
+    let turn = 0;
+    let timer = null;
+    async function check() {
+      if (document.visibilityState !== "visible") return;
+      const mine = ++turn;
+      clearTimeout(timer);
+      let soon = !lastBoard?.periods;
+      try {
+        const incoming = await fetchStoreBoard();
+        if (stopped || mine !== turn) return;
+        accept(incoming);
+        soon = incoming.status === "running" || !incoming.periods;
+      } catch (e) {
+        if (stopped || mine !== turn) return;
+        setErr(e.message);
+        soon = true;
+      }
+      if (!stopped && mine === turn) timer = setTimeout(check, soon ? SOON_MS : CHECK_MS);
+    }
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      stopped = true;
+      turn += 1;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [accept]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(PERIOD_KEY, period);
+    } catch {
+      /* без хранилища вкладка просто не запомнится */
+    }
+  }, [period]);
+
+  const current = board?.periods?.[period];
+  const past = pastPeriod(period, on, current);
+  const pastKey = past ? `${past.today}:${period}:${past.from}` : "";
+  const pastView = pastViews[pastKey];
+  const data = past ? pastView?.data : current;
+
+  useEffect(() => {
+    setPastErr("");
+    if (!pastKey || (pastViews[pastKey] && !pastViews[pastKey].profit_pending)) return undefined;
     let active = true;
-    setLoading(true);
-    setErr("");
-    load()
-      .catch((e) => {
-        if (active) setErr(e.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const keep = (view) => active && setPastViews((all) => ({ ...all, [pastKey]: view }));
+    (async () => {
+      try {
+        const view = await fetchStorePeriod(period, past.from, false);
+        keep(view);
+        if (active && view.profit_pending) keep(await fetchStorePeriod(period, past.from, true));
+      } catch (e) {
+        if (active) setPastErr(e.message);
+      }
+    })();
     return () => {
       active = false;
     };
-  }, [load]);
-
-  const running = payload?.status === "running";
-  useEffect(() => {
-    if (!running) return undefined;
-    const timer = setInterval(() => {
-      load().catch(() => {});
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [running, load]);
+  }, [pastKey, attempt, period]);
 
   async function onRefresh() {
-    if (refreshing || running) return;
+    if (refreshing) return;
     setRefreshing(true);
     setErr("");
+    setAttempt((n) => n + 1);
     try {
-      await refreshStoreDashboard();
-      await load();
+      accept(await refreshStoreDashboard());
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -642,24 +1069,12 @@ export default function StoreDashboard() {
     setPull(0);
   }
 
-  const data = payload?.data;
-  const cur = data?.current || {};
-  const base = data?.base || {};
-  const profit = data?.profit || {};
-  const profitBase = data?.profit_base || {};
-  const clients = data?.clients || {};
-  const weekly = clients.weekly || {};
-  const stock = data?.stock || {};
-  const compare = Boolean(data?.compare);
-  const past = Boolean(data?.past);
-  const busy = refreshing || running;
-  const shown = data?.period || period;
-  const listMod = compare ? "" : " is-plain";
-
-  function pickDay(day) {
+  const pickDay = useCallback((day) => {
     setOn(day);
     setPeriod("day");
-  }
+  }, []);
+
+  const error = err || (past && pastErr) || board?.error;
 
   return (
     <div className="sd" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
@@ -684,7 +1099,7 @@ export default function StoreDashboard() {
         ))}
       </div>
 
-      {data && BROWSABLE.has(period) && shown === period ? <PeriodNav period={period} data={data} onPick={setOn} /> : null}
+      {current && BROWSABLE.has(period) ? <PeriodNav period={period} data={past || current} onPick={setOn} /> : null}
 
       <div className="sd-meta">
         {past ? (
@@ -692,287 +1107,24 @@ export default function StoreDashboard() {
             Вернуться к сегодня
           </button>
         ) : (
-          <span>{data && !BROWSABLE.has(shown) ? `${shortDay(data.from)} — ${shortDay(data.to, true)}` : ""}</span>
+          <span>{current && !BROWSABLE.has(period) ? `${shortDay(current.from)} — ${shortDay(current.to, true)}` : ""}</span>
         )}
-        <button type="button" className="sd-refresh" onClick={onRefresh} disabled={busy} title="Обновить данные за сегодня">
-          {busy ? "Обновляю…" : payload?.generated_at ? `обновлено ${whenLabel(payload.generated_at)}` : "Обновить"}
+        <button type="button" className="sd-refresh" onClick={onRefresh} disabled={refreshing} title="Обновить данные за сегодня">
+          {refreshing ? "Обновляю…" : board?.generated_at ? `обновлено ${whenLabel(board.generated_at)}` : "Обновить"}
         </button>
       </div>
 
-      {loading && !data ? <p className="loading">Загрузка…</p> : null}
-      {err ? <p className="error">{err}</p> : null}
-      {!loading && !data && running ? (
+      {error ? <p className="error">{error}</p> : null}
+      {running && board?.periods ? <p className="field-hint">Идёт утренняя сборка, цифры обновятся сами.</p> : null}
+      {running && !board?.periods ? (
         <p className="loading">Собираю цифры из МойСклад, это займёт несколько минут.</p>
       ) : null}
-      {!loading && !running && payload?.error ? <p className="error">{payload.error}</p> : null}
-      {!loading && !data && payload?.status === "empty" && !payload?.error ? (
+      {board?.status === "empty" && !error ? (
         <p className="loading">Данных пока нет. Потяните экран вниз, чтобы собрать их.</p>
       ) : null}
+      {(!board || past) && !data && !error ? <p className="loading">Загрузка…</p> : null}
 
-      {data ? (
-        <div className={`sd-body${loading ? " is-loading" : ""}`}>
-          {data.diagnosis ? (
-            <section className={`sd-diag sd-diag--${data.diagnosis.tone || "neutral"}`}>
-              <h2>{data.diagnosis.title}</h2>
-              <p>{data.diagnosis.text}</p>
-            </section>
-          ) : null}
-
-          <section className="dash-card">
-            <h3 className="dash-card__title">Выручка бутика</h3>
-            {shown === "day" ? (
-              <div className="sd-kpis sd-kpis--day">
-                <div>
-                  <strong>{rub(cur.revenue)}</strong>
-                </div>
-              </div>
-            ) : (
-              <div className="sd-kpis">
-                <div>
-                  <strong>{rub(cur.revenue)}</strong>
-                  {compare ? <span className={toneClass(data.delta_pct?.revenue)}>{pct(data.delta_pct?.revenue)}</span> : null}
-                  <small>
-                    {compare ? (
-                      <>
-                        год назад
-                        <br />
-                        {rub(base.revenue)}
-                      </>
-                    ) : (
-                      "выручка"
-                    )}
-                  </small>
-                </div>
-                <div>
-                  <strong>{nOrDash(cur.checks)}</strong>
-                  {compare ? <span className={toneClass(data.delta_pct?.checks)}>{pct(data.delta_pct?.checks)}</span> : null}
-                  <small>
-                    чеков
-                    {compare ? (
-                      <>
-                        <br />
-                        год назад {nOrDash(base.checks)}
-                      </>
-                    ) : null}
-                  </small>
-                </div>
-                <div>
-                  <strong>{rub(cur.avg_check)}</strong>
-                  {compare ? <span className={toneClass(data.delta_pct?.avg_check)}>{pct(data.delta_pct?.avg_check)}</span> : null}
-                  <small>
-                    средний чек
-                    {compare ? (
-                      <>
-                        <br />
-                        год назад {rub(base.avg_check)}
-                      </>
-                    ) : null}
-                  </small>
-                </div>
-              </div>
-            )}
-            {data.chart?.kind !== "none" ? (
-              <RevenueChart chart={data.chart} onPickDay={shown === "week" || shown === "month" ? pickDay : undefined} />
-            ) : null}
-          </section>
-
-          <TrafficBlock block={data.traffic_block} compare={compare} />
-
-          <section className="dash-card">
-            <h3 className="dash-card__title">Из чего сложилась выручка</h3>
-            <ul className={`sd-funnel${listMod}`}>
-              {compare ? (
-                <li className="sd-funnel__head" aria-hidden>
-                  <span></span>
-                  <strong></strong>
-                  <em></em>
-                  <small>год назад</small>
-                </li>
-              ) : null}
-              {(data.funnel || []).map((row) => {
-                const pending = Boolean(row.note);
-                return (
-                  <li key={row.key} className={pending || row.value == null ? "is-muted" : ""}>
-                    <span>
-                      {row.label}
-                      {row.hint ? <small className="sd-funnel__hint">{row.hint}</small> : null}
-                      {!compare && pending ? <small className="sd-funnel__hint">{row.note}</small> : null}
-                    </span>
-                    <strong>{row.value == null ? "—" : funnelValue(row, "value")}</strong>
-                    {!compare ? null : pending ? (
-                      <em className="sd-funnel__note">{row.note}</em>
-                    ) : (
-                      <>
-                        <em className={toneClass(row.delta_pct)}>{pct(row.delta_pct)}</em>
-                        <small>{row.base != null ? funnelValue(row, "base") : "—"}</small>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
-          <section className="dash-card">
-            <h3 className="dash-card__title">Маржа и скидка</h3>
-            <div className="sd-kpis">
-              <div>
-                <strong>{profit.margin_pct != null ? `${nOrDash(profit.margin_pct, 1)}%` : "—"}</strong>
-                <span>маржа</span>
-                {compare ? (
-                  <small>год назад {profitBase.margin_pct != null ? `${nOrDash(profitBase.margin_pct, 1)}%` : "—"}</small>
-                ) : null}
-              </div>
-              <div>
-                <strong>{profit.markup_pct != null ? `${nOrDash(profit.markup_pct, 1)}%` : "—"}</strong>
-                <span>наценка</span>
-                {compare ? (
-                  <small>год назад {profitBase.markup_pct != null ? `${nOrDash(profitBase.markup_pct, 1)}%` : "—"}</small>
-                ) : null}
-              </div>
-              <div>
-                <strong>{cur.markdown_units_pct != null ? `${nOrDash(cur.markdown_units_pct, 1)}%` : "—"}</strong>
-                <span className={toneClass(data.delta_pct?.markdown_units_pct, true)}>уценка &gt;20%</span>
-                <small>
-                  {compare ? `год назад ${data.base?.markdown_units_pct != null ? `${nOrDash(base.markdown_units_pct, 1)}%` : "—"} · ` : ""}
-                  скидка {nOrDash(cur.avg_discount_pct, 1)}%
-                  {compare && base.avg_discount_pct != null ? `, год назад ${nOrDash(base.avg_discount_pct, 1)}%` : ""}
-                </small>
-              </div>
-            </div>
-          </section>
-
-          <section className="dash-card">
-            <h3 className="dash-card__title">Клиенты A</h3>
-            <div className="sd-kpis">
-              {past ? (
-                <>
-                  <div>
-                    <strong>{nOrDash(cur.buyers_named)}</strong>
-                    <span>клиентов</span>
-                  </div>
-                  <div>
-                    <strong>{rub(cur.revenue_a)}</strong>
-                    <span>выручка A</span>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <strong>{nOrDash(weekly.active)}</strong>
-                    <span>в ритме</span>
-                    <small>новых {nOrDash(weekly.new_active)}</small>
-                  </div>
-                  <div>
-                    <strong>{nOrDash(weekly.watch)}</strong>
-                    <span>на контроле</span>
-                    <small>
-                      {clients.returned_from_watch?.watch_size
-                        ? `вернулись ${nOrDash(clients.returned_from_watch?.clients)} из ${nOrDash(clients.returned_from_watch?.watch_size)}`
-                        : "после недельного среза"}
-                    </small>
-                  </div>
-                </>
-              )}
-              <div>
-                <strong>{nOrDash(cur.buyers_a)}</strong>
-                {compare ? <span className={toneClass(data.delta_pct?.buyers_a)}>{pct(data.delta_pct?.buyers_a)}</span> : null}
-                <small>A купили{compare ? `, год назад ${nOrDash(base.buyers_a)}` : ""}</small>
-              </div>
-            </div>
-            {past ? null : <StatusBar aStatus={weekly.a_status} />}
-            <ul className={`sd-abc${listMod}`}>
-              {compare ? (
-                <li className="sd-abc__head" aria-hidden>
-                  <span></span>
-                  <strong></strong>
-                  <em></em>
-                  <small>год назад</small>
-                </li>
-              ) : null}
-              {["A", "B", "C"].map((seg) => (
-                <li key={seg}>
-                  <span>{seg}</span>
-                  <strong>{share(cur.segments?.[seg]?.share_pct)}</strong>
-                  <em>{rub(cur.segments?.[seg]?.revenue)}</em>
-                  {compare ? <small>{share(base.segments?.[seg]?.share_pct)}</small> : null}
-                </li>
-              ))}
-            </ul>
-            <p className="field-hint">
-              Доля именной выручки периода.{past ? "" : " Статусы A — срез последней недели."}
-            </p>
-          </section>
-
-          {past ? null : (
-            <section className="dash-card">
-              <h3 className="dash-card__title">Полка</h3>
-              <div className="sd-kpis">
-                <div>
-                  <strong>{rub(stock.month_start?.cost)}</strong>
-                  <span>на {stock.month_start_day || "1-е"}</span>
-                  <small>год назад {rub(stock.month_start_ly?.cost)}</small>
-                </div>
-                <div>
-                  <strong>{rub(stock.boutique_now?.cost)}</strong>
-                  <span>бутик сейчас</span>
-                  <small>склад Сток {rub(stock.stock_now?.cost)}</small>
-                </div>
-                <div>
-                  <strong>{nOrDash(data.collection?.on_hand_units)}</strong>
-                  <span>новая коллекция, шт</span>
-                  <small>год назад {nOrDash(data.collection?.on_hand_units_ly)}</small>
-                </div>
-              </div>
-              {weekly.months_of_stock ? (
-                <p className="field-hint">Запас около {nOrDash(weekly.months_of_stock, 1)} мес продаж, по недельному срезу.</p>
-              ) : null}
-            </section>
-          )}
-
-          <section className="dash-card">
-            <h3 className="dash-card__title">Каналы</h3>
-            <ul className={`sd-channels${listMod}`}>
-              {compare ? (
-                <li className="sd-channels__head" aria-hidden>
-                  <span></span>
-                  <strong></strong>
-                  <em></em>
-                  <small>год назад</small>
-                </li>
-              ) : null}
-              <li>
-                <span>Бутик</span>
-                <strong>{rub(data.channels?.boutique)}</strong>
-                {compare ? (
-                  <>
-                    <em className={toneClass(data.boutique_delta_pct)}>{pct(data.boutique_delta_pct)}</em>
-                    <small>{rub(base.channels?.boutique)}</small>
-                  </>
-                ) : null}
-              </li>
-              <li>
-                <span>Отгрузки</span>
-                <strong>{rub(data.channels?.demand)}</strong>
-                {compare ? (
-                  <>
-                    <em className={toneClass(data.delta_pct?.demand_revenue)}>{pct(data.delta_pct?.demand_revenue)}</em>
-                    <small>{rub(base.channels?.demand)}</small>
-                  </>
-                ) : null}
-              </li>
-              <li className="is-muted">
-                <span>
-                  Аутлет
-                  {compare ? null : <small className="sd-funnel__hint">касса пока не работает</small>}
-                </span>
-                <strong>—</strong>
-                {compare ? <em className="sd-channels__note">касса пока не работает</em> : null}
-              </li>
-            </ul>
-          </section>
-        </div>
-      ) : null}
+      {data ? <StoreBody data={data} profitPending={Boolean(past && pastView?.profit_pending)} onPickDay={pickDay} /> : null}
     </div>
   );
 }

@@ -15,6 +15,7 @@ from app.services.store_dashboard.periods import (
     is_past,
     period_bounds,
 )
+from app.services.store_dashboard.intakes import render_intakes
 from app.services.weekly_insight.compute import season_bounds
 
 
@@ -746,9 +747,10 @@ def _covered_boutique(days: list[dict], traffic: dict[str, int], start: date, en
 
 
 def current_profit(profits: dict, period: str) -> tuple[dict | None, dict | None]:
-    closed = (profits.get("closed") or {}).get(period)
-    base = (profits.get("base") or {}).get(period)
-    return merge_profit(closed, profits.get("today")), base
+    closed = profits.get("closed") or {}
+    if period not in closed:
+        return None, None  # утренняя база на этот день ещё не собрана
+    return merge_profit(closed[period], profits.get("today")), (profits.get("base") or {}).get(period)
 
 
 def render_period(
@@ -847,6 +849,7 @@ def render_period(
         },
         "stock": payload.get("stock") or {},
         "collection": weekly.get("collection"),
+        "intakes": None if past else render_intakes(payload.get("intakes"), today),
         "channels": cur.get("channels"),
         "boutique_delta_pct": _change(cur["channels"]["boutique"], (base.get("channels") or {}).get("boutique")),
         "traffic_ready": traffic is not None,

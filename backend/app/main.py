@@ -86,7 +86,7 @@ async def _store_dashboard_loop() -> None:
             await asyncio.to_thread(run_refresh_if_due, settings)
         except Exception:
             log.exception("store_dashboard: ошибка планировщика")
-        await asyncio.sleep(15 * 60)
+        await asyncio.sleep(5 * 60)
 
 
 async def _weekly_insight_loop() -> None:
@@ -146,7 +146,7 @@ async def lifespan(_app: FastAPI):
         log.info("Недельный отчёт МойСклад: по понедельникам с %s:00 МСК", settings.weekly_insight_hour)
     if settings.moysklad_configured:
         tasks.append(asyncio.create_task(_store_dashboard_loop()))
-        log.info("Дашборд магазина: утренняя база МойСклад раз в сутки")
+        log.info("Дашборд магазина: утренняя база раз в сутки, сегодняшний день раз в 10 минут в часы бутика")
     if settings.gift_expiry_sms_enabled:
         tasks.append(asyncio.create_task(_gift_expiry_sms_loop()))
         log.info("SMS о сроке сертификата: за неделю, 10:00–18:00 МСК")

@@ -76,7 +76,14 @@ def _base_url(settings: Settings) -> str:
     return url if url.startswith("http") else f"https://{url}"
 
 
-def _post(settings: Settings, discreteness: str, start: date, end: date, metrics: list[str]) -> list[dict]:
+def _post(
+    settings: Settings,
+    discreteness: str,
+    start: date,
+    end: date,
+    metrics: list[str],
+    timeout: float = TIMEOUT_SEC,
+) -> list[dict]:
     response = requests.post(
         f"{_base_url(settings)}/api/v1/integration/statistics",
         headers={"x-api-key": str(settings.omega_api_token).strip()},
@@ -90,7 +97,7 @@ def _post(settings: Settings, discreteness: str, start: date, end: date, metrics
             "metrics": metrics,
             "objects": [{"objectType": "level", "idType": "system", "id": settings.omega_level_id}],
         },
-        timeout=TIMEOUT_SEC,
+        timeout=timeout,
     )
     response.raise_for_status()
     return response.json()
@@ -104,23 +111,23 @@ def _chunks(start: date, end: date, size: int):
         chunk_start = chunk_end + timedelta(days=1)
 
 
-def load_traffic(settings: Settings, start: date, end: date) -> dict[str, int]:
+def load_traffic(settings: Settings, start: date, end: date, timeout: float = TIMEOUT_SEC) -> dict[str, int]:
     out: dict[str, int] = {}
     for a, b in _chunks(start, end, CHUNK_DAYS):
-        out.update(parse_traffic(_post(settings, "day", a, b, [METRIC_INPUT])))
+        out.update(parse_traffic(_post(settings, "day", a, b, [METRIC_INPUT], timeout=timeout)))
     return out
 
 
-def load_profile(settings: Settings, start: date, end: date) -> dict[str, dict]:
+def load_profile(settings: Settings, start: date, end: date, timeout: float = TIMEOUT_SEC) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for a, b in _chunks(start, end, CHUNK_DAYS):
-        out.update(parse_profile(_post(settings, "day", a, b, [METRIC_MEN, METRIC_WOMEN, METRIC_STAY])))
+        out.update(parse_profile(_post(settings, "day", a, b, [METRIC_MEN, METRIC_WOMEN, METRIC_STAY], timeout=timeout)))
     return out
 
 
-def load_hours(settings: Settings, start: date, end: date) -> dict[str, list[int]]:
+def load_hours(settings: Settings, start: date, end: date, timeout: float = TIMEOUT_SEC) -> dict[str, list[int]]:
     """Почасовой трафик. Omega отдаёт час не больше чем за 7 дней."""
     out: dict[str, list[int]] = {}
     for a, b in _chunks(start, end, HOUR_CHUNK_DAYS):
-        out.update(parse_hours(_post(settings, "hour", a, b, [METRIC_INPUT])))
+        out.update(parse_hours(_post(settings, "hour", a, b, [METRIC_INPUT], timeout=timeout)))
     return out

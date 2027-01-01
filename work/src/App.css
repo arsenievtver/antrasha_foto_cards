@@ -2403,11 +2403,6 @@ button.switch-toggle:disabled {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
-  transition: opacity 0.15s;
-}
-
-.sd-body.is-loading {
-  opacity: 0.55;
 }
 
 .sd-nav {
@@ -3077,4 +3072,85 @@ button.switch-toggle:disabled {
   color: var(--muted);
   font-size: 0.74rem;
   margin-bottom: 0.6rem;
+}
+
+.sd-intakes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sd-intakes li {
+  border-bottom: 1px solid var(--border);
+}
+
+.sd-intakes li:last-child {
+  border-bottom: 0;
+}
+
+.sd-intakes__head,
+.sd-intakes__brand,
+.sd-intakes__ship {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.2rem 4.6rem 3.6rem;
+  column-gap: 0.4rem;
+  align-items: baseline;
+  width: 100%;
+}
+
+.sd-intakes__head {
+  padding: 0 0 0.2rem;
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.sd-intakes__head strong,
+.sd-intakes__head em,
+.sd-intakes__head small,
+.sd-intakes__brand strong,
+.sd-intakes__brand em,
+.sd-intakes__brand > small,
+.sd-intakes__ship strong,
+.sd-intakes__ship em,
+.sd-intakes__ship > small {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-style: normal;
+}
+
+.sd-intakes__brand {
+  padding: 0.5rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sd-intakes__brand span small,
+.sd-intakes__ship span small,
+.sd-intakes__brand em small,
+.sd-intakes__ship em small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 450;
+}
+
+.sd-intakes__ship {
+  padding: 0.35rem 0 0.45rem 0.55rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.sd-intakes li.is-slow .sd-intakes__brand strong,
+.sd-intakes__ship.is-slow strong {
+  color: var(--danger);
+}
+
+.sd-intakes__brand > small,
+.sd-intakes__ship > small {
+  color: var(--muted);
+  font-size: 0.68rem;
 }

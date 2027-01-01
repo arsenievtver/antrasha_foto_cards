@@ -76,9 +76,19 @@ def _nested_rows(value: Any) -> tuple[list[dict], int]:
 
 
 class MsFetcher:
-    def __init__(self, client: MoySkladAnalyticsClient) -> None:
+    def __init__(
+        self,
+        client: MoySkladAnalyticsClient,
+        *,
+        rate_retries: int = _RETRIES_429,
+        network_retries: int = _RETRIES_NETWORK,
+        network_pause: float = 10.0,
+    ) -> None:
         self.client = client
         self.requests = 0
+        self._rate_retries = rate_retries
+        self._network_retries = network_retries
+        self._network_pause = network_pause
 
     def _get(self, path: str, params: dict[str, Any]) -> Any:
         """429 — ждём и повторяем; таймаут, сеть и 5xx — несколько повторов с паузой."""
@@ -90,14 +100,14 @@ class MsFetcher:
                 time.sleep(_PAUSE_SEC)
                 return data
             except MoySkladAnalyticsError as e:
-                if e.status == 429 and rate_retries < _RETRIES_429:
+                if e.status == 429 and rate_retries < self._rate_retries:
                     rate_retries += 1
                     time.sleep(3.0 * rate_retries)
                     continue
-                if (e.status is None or e.status >= 500) and network_retries < _RETRIES_NETWORK:
+                if (e.status is None or e.status >= 500) and network_retries < self._network_retries:
                     network_retries += 1
                     log.warning("weekly_insight: повтор %s %s после ошибки: %s", network_retries, path, e)
-                    time.sleep(10.0 * network_retries)
+                    time.sleep(self._network_pause * network_retries)
                     continue
                 raise MoySkladAnalyticsError(f"{e} [{path} offset={params.get('offset', 0)}]", status=e.status) from e
 

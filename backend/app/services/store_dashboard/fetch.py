@@ -111,12 +111,16 @@ def _sale_doc(doc: dict) -> dict | None:
     }
 
 
-def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[list[dict], list[dict]]:
+def collect_sales(fetcher: MsFetcher, date_from: date, date_to: date) -> list[dict]:
     sales = []
     for doc in _retail_docs(fetcher, "retaildemand", date_from, date_to):
         if sale := _sale_doc(doc):
             sale["retail"] = True
             sales.append(sale)
+    return sales
+
+
+def collect_returns(fetcher: MsFetcher, date_from: date, date_to: date) -> list[dict]:
     returns = []
     for doc in _retail_docs(fetcher, "retailsalesreturn", date_from, date_to):
         lines = [ln for pos in doc.get("_positions") or [] if (ln := _line_from_pos(pos))]
@@ -132,7 +136,11 @@ def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[
                 "units": sum(l["qty"] for l in goods),
             }
         )
-    return sales, returns
+    return returns
+
+
+def collect_retail(fetcher: MsFetcher, date_from: date, date_to: date) -> tuple[list[dict], list[dict]]:
+    return collect_sales(fetcher, date_from, date_to), collect_returns(fetcher, date_from, date_to)
 
 
 def collect_demands(fetcher: MsFetcher, date_from: date, date_to: date) -> list[dict]:

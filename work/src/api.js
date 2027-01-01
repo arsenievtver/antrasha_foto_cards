@@ -546,25 +546,41 @@ export async function postProcurementAiChat({ messages } = {}) {
   return data;
 }
 
-export async function fetchStoreDashboard(period = "season", on = null) {
-  const params = new URLSearchParams({ period });
-  if (on) params.set("on", on);
-  const res = await fetch(apiUrl(`/admin/store-dashboard?${params}`), {
-    headers: headersAuthOnly(),
-  });
-  const data = await parseResponseJson(res);
-  if (!res.ok) throw new Error(detail(data, res.statusText));
-  return data;
+/** С пределом ожидания: на слабой сети запрос может висеть минутами. */
+async function storeRequest(path, seconds, method = "GET") {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), seconds * 1000);
+  try {
+    const res = await fetch(apiUrl(`/admin/store-dashboard${path}`), {
+      method,
+      headers: headersAuthOnly(),
+      signal: stop.signal,
+    });
+    const data = await parseResponseJson(res);
+    if (!res.ok) throw new Error(detail(data, res.statusText));
+    return data;
+  } catch (e) {
+    if (e.name === "AbortError") throw new Error("Сервер долго не отвечает. Попробуйте ещё раз.");
+    if (e instanceof TypeError) throw new Error("Нет связи с сервером.");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-export async function refreshStoreDashboard() {
-  const res = await fetch(apiUrl("/admin/store-dashboard/refresh"), {
-    method: "POST",
-    headers: headersAuthOnly(),
-  });
-  const data = await parseResponseJson(res);
-  if (!res.ok && res.status !== 409) throw new Error(detail(data, res.statusText));
-  return data;
+/** Все текущие периоды сразу. */
+export function fetchStoreBoard() {
+  return storeRequest("", 20);
+}
+
+/** Прошлый период. Без profit ответ приходит сразу, с profit ждёт отчёт МоегоСклада. */
+export function fetchStorePeriod(period, on, profit) {
+  return storeRequest(`?${new URLSearchParams({ period, on, profit: String(profit) })}`, profit ? 90 : 20);
+}
+
+/** Обновляет сегодняшний день и возвращает то же, что fetchStoreBoard. */
+export function refreshStoreDashboard() {
+  return storeRequest("/refresh", 90, "POST");
 }
 
 export async function postWarehouseAiChat({ messages, preset_id } = {}) {
