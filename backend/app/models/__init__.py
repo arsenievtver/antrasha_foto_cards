@@ -39,6 +39,7 @@ from app.models.a_client import AClient, AClientCaretaker, AClientWeek
 from app.models.gift_certificate import GiftCertificate, GiftCertificateTransaction
 from app.models.loyalty import BonusGrant, BonusOperation, LoyaltyAccount
 from app.models.loyalty_pos import LoyaltyPosDocument
+from app.models.moysklad_vendor import MoyskladVendorInstall, MoyskladVendorJwt
 from app.models.user import User, UserRole
 from app.models.welcome_gift_settings import WelcomeGiftSettings
 from app.models.weekly_insight_report import WeeklyInsightReport
@@ -76,6 +77,8 @@ __all__ = [
     "BonusGrant",
     "BonusOperation",
     "LoyaltyPosDocument",
+    "MoyskladVendorInstall",
+    "MoyskladVendorJwt",
     "User",
     "UserRole",
     "UserSession",

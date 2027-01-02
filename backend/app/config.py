@@ -218,6 +218,23 @@ class Settings(BaseSettings):
             "moysklad_loyalty_excluded_product_ids",
         ),
     )
+    # Решение МойСклад: кабинет вендора, HTTPS снаружи через /api/.
+    moysklad_vendor_app_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MOYSKLAD_VENDOR_APP_ID", "moysklad_vendor_app_id"),
+    )
+    moysklad_vendor_app_uid: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MOYSKLAD_VENDOR_APP_UID", "moysklad_vendor_app_uid"),
+    )
+    moysklad_vendor_secret_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("MOYSKLAD_VENDOR_SECRET_KEY", "moysklad_vendor_secret_key"),
+    )
+    moysklad_vendor_public_origin: str = Field(
+        default="https://giftcard.antrasha.ru",
+        validation_alias=AliasChoices("MOYSKLAD_VENDOR_PUBLIC_ORIGIN", "moysklad_vendor_public_origin"),
+    )
     # Счётчик посетителей MegaCount через API Omega.
     omega_api_url: str = Field(
         default="https://ru5.omegacount.ru",

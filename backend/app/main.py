@@ -38,6 +38,7 @@ from app.routers import (
     gift_certificates,
     loyalty,
     moysklad_loyalty,
+    moysklad_vendor,
     hero_banners,
     home_v2,
     modal_videos,
@@ -196,6 +197,7 @@ app.include_router(auth.router)
 app.include_router(gift_certificates.router)
 app.include_router(loyalty.router)
 app.include_router(moysklad_loyalty.router)
+app.include_router(moysklad_vendor.router)
 app.include_router(admin.router)
 app.include_router(admin_promo_banners.router)
 app.include_router(admin_hero_banners.router)
